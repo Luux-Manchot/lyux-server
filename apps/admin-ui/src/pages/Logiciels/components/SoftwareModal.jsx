@@ -8,14 +8,6 @@ const SOURCES = [
   { value: 'Site officiel', label: 'Site officiel / autre' },
 ]
 
-const AVAILABLE_ROLES = [
-  { id: 'eleve', label: 'Élèves' },
-  { id: 'prof', label: 'Enseignants' },
-  { id: 'viesco', label: 'Vie scolaire' },
-  { id: 'administration', label: 'Administration' },
-  { id: 'admin', label: 'Admins' },
-]
-
 export default function SoftwareModal({ open, onClose, notify, onAdd, categories = [] }) {
   const [tab, setTab] = useState('store')
   const [storeQuery, setStoreQuery] = useState('')
@@ -23,7 +15,6 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
   const [storeItems, setStoreItems] = useState([])
   const [loadingStore, setLoadingStore] = useState(false)
   const [selectedStoreApp, setSelectedStoreApp] = useState(null)
-  const [allowedRoles, setAllowedRoles] = useState(['eleve', 'prof', 'admin'])
 
   const initialForm = {
     name: '',
@@ -38,11 +29,6 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
   const [form, setForm] = useState(initialForm)
 
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }))
-  const toggleRole = (roleId) => {
-    setAllowedRoles((current) =>
-      current.includes(roleId) ? current.filter((r) => r !== roleId) : [...current, roleId],
-    )
-  }
 
   const runSearch = async (q = storeQuery, src = storeSource) => {
     setLoadingStore(true)
@@ -65,12 +51,10 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
   const close = () => {
     setForm({ ...initialForm })
     setSelectedStoreApp(null)
-    setAllowedRoles(['eleve', 'prof', 'admin'])
     onClose()
   }
 
   const submit = () => {
-    const roles = allowedRoles.length ? allowedRoles : ['eleve', 'prof', 'admin']
     if (tab === 'store') {
       if (!selectedStoreApp) {
         notify('Sélectionnez d’abord une application dans le Store.', 'warning')
@@ -87,7 +71,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         icon: selectedStoreApp.icon || '📦',
         link: selectedStoreApp.link || '',
         target: 'Tous les postes',
-        allowedRoles: roles,
+        allowedRoles: ['admin'],
         launchArgs: '',
       })
       close()
@@ -105,7 +89,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
       format: form.source === 'Flathub' ? 'Flatpak' : 'Paquet .deb',
       link: form.link.trim(),
       target: form.target.trim() || 'Tous les postes',
-      allowedRoles: roles,
+      allowedRoles: ['admin'],
       version: form.version.trim() || 'latest',
       launchArgs: form.launchArgs.trim(),
     })
@@ -115,15 +99,14 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
   return (
     <Modal
       open={open}
-      title="Store d’applications LyuX (Discover)"
-      subtitle="Recherchez sur Flathub & Debian APT, choisissez les rôles autorisés et déployez automatiquement sur les postes."
+      title="Store"
       onClose={close}
       width="860px"
       footer={
         <>
           <Button onClick={close}>Annuler</Button>
           <Button variant="primary" icon="download" onClick={submit}>
-            Ajouter & Installer sur le parc
+            Ajouter
           </Button>
         </>
       }
@@ -145,7 +128,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
               value={storeQuery}
               onChange={(e) => setStoreQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && runSearch(storeQuery, storeSource)}
-              placeholder="Rechercher une application (ex. Inkscape, VLC, Blender, VS Code, Krita…)"
+              placeholder="Rechercher une application…"
             />
             <Select
               value={storeSource}
@@ -169,7 +152,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
               gap: '10px',
-              maxHeight: '280px',
+              maxHeight: '450px',
               overflowY: 'auto',
               padding: '4px',
             }}
@@ -240,29 +223,6 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
           </FormField>
         </div>
       )}
-
-      <div style={{ marginTop: '14px' }}>
-        <FormField label="Rôles autorisés à exécuter cette application">
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', paddingTop: '4px' }}>
-            {AVAILABLE_ROLES.map((r) => (
-              <label key={r.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={allowedRoles.includes(r.id)}
-                  onChange={() => toggleRole(r.id)}
-                />
-                <span>{r.label}</span>
-              </label>
-            ))}
-          </div>
-        </FormField>
-      </div>
-
-      <p className="modal-note" style={{ marginTop: '10px' }}>
-        <strong>Distribution optimisée :</strong> les clients téléchargent d’abord depuis le cache LAN du serveur
-        (<code>apt-cacher-ng:3142</code>) ou le pair LAN le plus rapide, et basculent automatiquement sur Internet en cas
-        d’indisponibilité. Seuls les rôles cochés peuvent voir et lancer l’application.
-      </p>
     </Modal>
   )
 }

@@ -9,14 +9,6 @@ const STATUS = {
   draft: { label: 'Brouillon', tone: 'neutral' },
 }
 
-const AVAILABLE_ROLES = [
-  { id: 'eleve', label: 'Élèves' },
-  { id: 'prof', label: 'Enseignants' },
-  { id: 'viesco', label: 'Vie scolaire' },
-  { id: 'administration', label: 'Administration' },
-  { id: 'admin', label: 'Admins' },
-]
-
 export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
   if (!app) {
     return (
@@ -26,21 +18,6 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
         <p>Choisissez une application dans la liste pour afficher sa fiche.</p>
       </div>
     )
-  }
-
-  const currentRoles = app.allowed_roles || app.allowed_groups || ['eleve', 'prof', 'admin']
-
-  const toggleRole = async (roleId) => {
-    const next = currentRoles.includes(roleId)
-      ? currentRoles.filter((r) => r !== roleId)
-      : [...currentRoles, roleId]
-    try {
-      const res = await api.updateApp(app.id, { allowed_roles: next })
-      if (onUpdated && res?.app) onUpdated(res.app)
-      notify(`Droits mis à jour pour ${app.name}.`, 'success')
-    } catch (err) {
-      notify(err.message || 'Erreur lors de la mise à jour des droits.', 'danger')
-    }
   }
 
   const handleDelete = async () => {
@@ -55,29 +32,29 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
 
   const status = STATUS[app.status] || STATUS.draft
 
-  const handleDeploy = async () => {
-    try {
-      const res = await api.deployApps()
-      notify(res?.message || `Déploiement de ${app.name} déclenché.`, 'success')
-    } catch (err) {
-      notify(err.message || 'Erreur lors du déploiement.', 'danger')
-    }
-  }
-
   return (
     <div className="software-info-panel">
       <div className="software-info-head">
-        <span className={`software-info-icon tone-${status.tone}`}><Icon name="package" size={17} /></span>
-        <div className="software-info-title">
-          <strong>{app.name}</strong>
-          <small>{app.id} · version {app.version || '—'}</small>
+        {app.icon && (
+          <span className="software-info-app-icon">
+            {app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <span>{app.icon}</span>}
+          </span>
+        )}
+        <div className="software-info-meta">
+          <div className="software-info-version-source">
+            {app.version && app.version !== '—' && <span className="version">{app.version}</span>}
+            {(app.version && app.version !== '—' && app.source) && <span className="sep">•</span>}
+            {app.source && app.source !== '—' && <span className="source">{app.source}</span>}
+            {!app.version && !app.source && <span className="muted">Version / source inconnue</span>}
+          </div>
+          <div className="software-info-id">{app.id} · {app.format || 'Paquet .deb'}</div>
         </div>
         <Badge tone={status.tone} dot>{status.label}</Badge>
       </div>
 
       {app.description && <p className="software-info-description">{app.description}</p>}
 
-      <h4 className="software-info-heading">Fiche technique & déploiement</h4>
+      <h4 className="software-info-heading">Fiche technique</h4>
       <div className="stacked">
         <KeyValue label="Catégorie" value={app.category || '—'} />
         <KeyValue label="Version" value={app.version || '—'} mono />
@@ -102,24 +79,7 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
         </div>
       )}
 
-      <h4 className="software-info-heading" style={{ marginTop: '14px' }}>Rôles autorisés à exécuter</h4>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-        {AVAILABLE_ROLES.map((r) => (
-          <label key={r.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '13px' }}>
-            <input
-              type="checkbox"
-              checked={currentRoles.includes(r.id) || currentRoles.includes(r.id === 'eleve' ? 'eleves' : r.id === 'prof' ? 'enseignants' : r.id)}
-              onChange={() => toggleRole(r.id)}
-            />
-            <span>{r.label}</span>
-          </label>
-        ))}
-      </div>
-
       <div className="software-info-actions" style={{ display: 'flex', gap: '8px' }}>
-        <Button size="sm" variant="primary" icon="download" onClick={handleDeploy}>
-          Déployer
-        </Button>
         <Button size="sm" icon="trash" onClick={handleDelete}>
           Retirer
         </Button>
