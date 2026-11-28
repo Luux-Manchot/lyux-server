@@ -1,32 +1,41 @@
-/* Page « Logiciels » — liste de noms sélectionnables et fiche de droite. */
+/* Page « Logiciels » — split-view 2 panneaux plein hauteur. */
 
-.software-layout {
+.software-split {
   display: grid;
-  grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
+  grid-template-columns: 320px 1fr;
   gap: 14px;
-  align-items: start;
+  height: 100%;
+  min-height: 0;
 }
 
-/* La liste ne contient que le nom : la sélection est portée par le style. */
-.software-picker {
-  display: grid;
+.software-list {
+  display: flex;
+  flex-direction: column;
   gap: 4px;
-  max-height: 520px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
 }
 
+.software-split .card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+
 .software-item {
-  display: block;
-  width: 100%;
-  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 11.5px;
-  font-weight: 600;
-  text-align: left;
+  font-size: 13px;
   cursor: pointer;
   transition: border-color .15s ease, background .15s ease;
 }
@@ -38,6 +47,33 @@
   color: var(--brand);
 }
 
+.software-item-icon {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--surface-3);
+  font-size: 20px;
+  line-height: 1;
+}
+.software-item-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
+.software-item-icon span { font-size: 20px; line-height: 32px; }
+
+.software-item-meta {
+  flex: 1;
+  min-width: 0;
+}
+.software-item-meta strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.software-item-meta small { color: var(--text-muted); font-size: 10px; }
+.software-item-desc { display: block; color: var(--text-subtle); font-size: 9.5px; margin-top: 2px; overflow-wrap: anywhere; }
+
 /* ---------- Fiche de l'application sélectionnée ---------- */
 
 .software-info-panel {
@@ -47,6 +83,7 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  min-height: 0;
 }
 
 .software-info-panel.is-empty {
@@ -72,22 +109,34 @@
 .software-info-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   padding-bottom: 11px;
   border-bottom: 1px solid var(--border);
 }
-.software-info-icon {
+.software-info-app-icon {
   display: inline-grid;
   place-items: center;
   flex: 0 0 34px;
   width: 34px;
   height: 34px;
   border-radius: 9px;
+  background: var(--surface-3);
 }
-.software-info-title { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
-.software-info-title strong { font-size: 12.5px; overflow-wrap: anywhere; }
-.software-info-title small { color: var(--text-subtle); font-size: 10px; }
-.software-info-head .badge { white-space: nowrap; }
+.software-info-app-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
+.software-info-app-icon span { font-size: 20px; line-height: 34px; }
+.software-info-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.software-info-version-source {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.software-info-version-source .version { font-weight: 650; color: var(--text); }
+.software-info-version-source .sep { opacity: .6; }
+.software-info-version-source .source { font-size: 10.5px; }
+.software-info-id { color: var(--text-muted); font-size: 10.5px; }
+.software-info-head .badge { white-space: nowrap; flex-shrink: 0; }
 
 .software-info-description {
   margin: 11px 0 14px;
@@ -130,42 +179,7 @@
   border-top: 1px solid var(--border);
 }
 
-.software-info-footnote {
-  margin: 9px 0 0;
-  color: var(--text-subtle);
-  font-size: 9.5px;
-  text-align: center;
-}
-
-/* Modale d'ajout : vérification de version simulée et rappel du périmètre. */
-.version-check {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-.version-check .form-field { flex: 1; min-width: 0; }
-.version-check .btn { margin-bottom: 1px; }
-
-.modal-note {
-  margin: 14px 0 0;
-  color: var(--text-muted);
-  font-size: 10.5px;
-  line-height: 1.5;
-}
-
-.software-link,
-.software-args {
-  display: block;
-  max-width: 190px;
-  overflow-wrap: anywhere;
-  font-size: 10px;
-  text-align: right;
-}
-.software-link { color: var(--brand); }
-.software-args { color: var(--text); }
-
-@media (max-width: 880px) {
-  .software-layout { grid-template-columns: 1fr; }
+@media (max-width: 900px) {
+  .software-split { grid-template-columns: 1fr; }
   .software-info-panel { position: static; }
-  .software-picker { max-height: none; }
 }
