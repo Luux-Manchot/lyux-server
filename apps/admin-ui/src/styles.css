@@ -443,6 +443,35 @@ body.side-menu-open main#main {
   width: calc(100% - var(--menu-width));
   margin-left: var(--menu-width);
 }
+/* La page Utilisateurs occupe la hauteur de la fenêtre : seules la liste
+   des comptes et la fiche détaillée défilent, jamais la page elle-même. */
+main#main.users-page-main {
+  height: calc(100vh - 60px);
+  min-height: 0;
+  overflow: hidden;
+}
+main#main.users-page-main #pjax-container,
+main#main.users-page-main section.content {
+  height: 100%;
+  min-height: 0;
+}
+main#main.users-page-main .users-split {
+  height: 100%;
+}
+/* La page Logiciels occupe la hauteur de la fenêtre comme Utilisateurs. */
+main#main.logiciels-page-main {
+  height: calc(100vh - 60px);
+  min-height: 0;
+  overflow: hidden;
+}
+main#main.logiciels-page-main #pjax-container,
+main#main.logiciels-page-main section.content {
+  height: 100%;
+  min-height: 0;
+}
+main#main.logiciels-page-main .software-split {
+  height: 100%;
+}
 #pjax-container { max-width: 1500px; margin: 0 auto; }
 /* Fil d'Ariane dans la barre supérieure (à côté du bouton menu). */
 .breadcrumb-nav {
@@ -470,17 +499,6 @@ body.side-menu-open main#main {
 .breadcrumb-nav .breadcrumb-item.active { color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
 .breadcrumb-item i { margin-right: 4px; }
 section.content { padding-bottom: 4px; }
-.page-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 18px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-  color: var(--text-subtle);
-  font-size: 11px;
-}
 
 /* ---------- En-têtes et cartes ---------- */
 
@@ -790,6 +808,66 @@ section.content { padding-bottom: 4px; }
 .lyux-toast.tone-danger > i { color: var(--danger); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
+/* ---------- Édition ordre bâtiments (sidebar) ---------- */
+
+.menu-child-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  cursor: grab;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  transition: background 0.15s ease;
+}
+.menu-child-edit:hover {
+  background: var(--surface-2);
+}
+.menu-child-edit.dragging {
+  opacity: 0.5;
+  cursor: grabbing;
+}
+.menu-child-edit.drag-over {
+  border-top: 2px solid var(--brand);
+}
+.drag-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-muted);
+  cursor: grab;
+  flex-shrink: 0;
+}
+.drag-handle:hover {
+  color: var(--brand);
+}
+.menu-child-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.menu-child-action button {
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.menu-child-action button:hover {
+  color: var(--brand);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+
 /* ---------- Adaptatif ---------- */
 
 @media (max-width: 1240px) {
@@ -812,6 +890,5 @@ section.content { padding-bottom: 4px; }
   .form-grid { grid-template-columns: 1fr; }
   .stat-grid, .stat-grid.four { grid-template-columns: 1fr 1fr; }
   .building-bar { grid-template-columns: 110px 1fr 40px; }
-  .page-footer { flex-direction: column; }
   .grid-quick-search { width: 100%; }
 }

@@ -11,6 +11,7 @@ import ParcSalle from './pages/ParcSalle/index.jsx'
 import Pilotage from './pages/Pilotage/index.jsx'
 import Paquets from './pages/Paquets/index.jsx'
 import Utilisateurs from './pages/Utilisateurs/index.jsx'
+import Classes from './pages/Classes/index.jsx'
 import Logiciels from './pages/Logiciels/index.jsx'
 import Profils from './pages/Profils/index.jsx'
 import Identite from './pages/Identite/index.jsx'
@@ -37,7 +38,7 @@ const NAV_GROUPS = [
     label: 'Logiciels & Système',
     items: [
       { id: 'profils', label: 'Profils & Personnalisation', icon: 'sliders', perm: 'profiles.view' },
-      { id: 'logiciels', label: 'Catalogue d’applications', icon: 'layers', perm: 'apps.view' },
+      { id: 'logiciels', label: 'Logiciels', icon: 'cube', perm: 'apps.view' },
       { id: 'paquets', label: 'Versions OS & Dépôt', icon: 'package', perm: 'releases.view' },
     ],
   },
@@ -45,6 +46,7 @@ const NAV_GROUPS = [
     label: 'Utilisateurs & Droits',
     items: [
       { id: 'utilisateurs', label: 'Utilisateurs', icon: 'users', perm: 'users.view' },
+      { id: 'classes', label: 'Classes & groupes', icon: 'layers', perm: 'users.view' },
       { id: 'identite', label: 'Rôles & Permissions', icon: 'shield', perm: 'roles.view' },
     ],
   },
@@ -78,6 +80,7 @@ const PAGES = {
   pilotage: Pilotage,
   paquets: Paquets,
   utilisateurs: Utilisateurs,
+  classes: Classes,
   logiciels: Logiciels,
   profils: Profils,
   identite: Identite,
@@ -99,6 +102,8 @@ export default function App() {
   const [buildingModalOpen, setBuildingModalOpen] = useState(false)
   const [newBuildingName, setNewBuildingName] = useState('')
   const [parcExpanded, setParcExpanded] = useState(() => readRoute().page === 'parc')
+  const [buildingsEditMode, setBuildingsEditMode] = useState(false)
+  const [buildingOrder, setBuildingOrder] = useState([])
   const [theme, setTheme] = useState('light')
   const [sidebarOpen, setSidebarOpen] = useState(() => (
     typeof window === 'undefined' ? true : window.innerWidth >= 992
@@ -111,6 +116,7 @@ export default function App() {
   const searchInputRef = useRef(null)
   const notificationsRef = useRef(null)
   const profileRef = useRef(null)
+  const dragSourceRef = useRef(null)
 
   const activePage = PAGES[route.page] ? route.page : 'dashboard'
   const activeBuilding = route.page === 'parc' && route.child
@@ -275,6 +281,47 @@ export default function App() {
     setBuildingModalOpen(true)
   }, [])
 
+  const handleDragStart = useCallback((e, buildingId) => {
+    dragSourceRef.current = buildingId
+    e.dataTransfer.effectAllowed = 'move'
+    e.target.classList.add('dragging')
+  }, [])
+
+  const handleDragOver = useCallback((e) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const target = e.target.closest('.menu-child-edit')
+    if (target) target.classList.add('drag-over')
+  }, [])
+
+  const handleDragLeave = useCallback((e) => {
+    const target = e.target.closest('.menu-child-edit')
+    if (target) target.classList.remove('drag-over')
+  }, [])
+
+  const handleDrop = useCallback((e, targetBuildingId) => {
+    e.preventDefault()
+    const sourceId = dragSourceRef.current
+    if (!sourceId || sourceId === targetBuildingId) return
+    setBuildingOrder((prev) => {
+      const newOrder = [...prev]
+      const fromIndex = newOrder.indexOf(sourceId)
+      const toIndex = newOrder.indexOf(targetBuildingId)
+      if (fromIndex === -1 || toIndex === -1) return prev
+      newOrder.splice(fromIndex, 1)
+      newOrder.splice(toIndex, 0, sourceId)
+      return newOrder
+    })
+    dragSourceRef.current = null
+    document.querySelectorAll('.menu-child-edit').forEach((el) => el.classList.remove('drag-over'))
+  }, [])
+
+  const handleDragEnd = useCallback((e) => {
+    e.target.classList.remove('dragging')
+    document.querySelectorAll('.menu-child-edit').forEach((el) => el.classList.remove('drag-over'))
+    dragSourceRef.current = null
+  }, [])
+
   useEffect(() => {
     const onUnauthorized = () => {
       setToken('')
@@ -356,6 +403,22 @@ export default function App() {
       notify(err.message || 'Erreur lors de la création du bâtiment.', 'danger')
     }
   }, [buildings, navigateBuilding, newBuildingName, notify])
+
+  useEffect(() => {
+    if (buildings.length > 0) {
+      setBuildingOrder(buildings.map((b) => b.id))
+    }
+  }, [buildings])
+
+  const saveBuildingOrder = useCallback(async () => {
+    try {
+      await api.updateBuildingsOrder({ order: buildingOrder })
+      notify('Ordre des bâtiments enregistré.', 'success')
+      setBuildingsEditMode(false)
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la sauvegarde.', 'danger')
+    }
+  }, [buildingOrder, notify])
 
   const ActivePage = PAGES[activePage] || Dashboard
 
@@ -577,40 +640,77 @@ export default function App() {
                             )}
                           </div>
 
-                          {item.expandable && expanded && (
-                            <ul className="menu-children" id="menu-buildings">
-                              {item.children.map((child) => {
-                                const childActive = child.id === 'parc'
-                                  ? activePage === 'parc' && !activeBuilding
-                                  : Boolean(activeBuilding) && buildingSlug(activeBuilding) === child.id
-                                return (
-                                  <li className={`menu-child ${childActive ? 'active' : ''}`} key={child.id}>
-                                    <a
-                                      href={child.path}
-                                      aria-current={childActive ? 'page' : undefined}
-                                      onClick={(event) => {
-                                        event.preventDefault()
-                                        if (child.id === 'parc') {
-                                          navigate('parc')
-                                        } else {
-                                          const building = buildings.find((entry) => buildingSlug(entry) === child.id)
-                                          if (building) navigateBuilding(building)
-                                        }
-                                      }}
-                                    >
-                                      <Icon name={child.id === 'parc' ? 'monitor' : 'building'} size={11} />
-                                      <span>{child.label}</span>
-                                    </a>
+{item.expandable && expanded && (
+                              <ul className="menu-children" id="menu-buildings">
+                                {buildingsEditMode
+                                  ? buildingOrder.map((buildingId, index) => {
+                                      const building = buildings.find((b) => b.id === buildingId)
+                                      if (!building) return null
+                                      return (
+                                        <li
+                                          className="menu-child menu-child-edit"
+                                          key={buildingId}
+                                          draggable
+                                          onDragStart={(e) => handleDragStart(e, buildingId)}
+                                          onDragOver={handleDragOver}
+                                          onDragLeave={handleDragLeave}
+                                          onDrop={(e) => handleDrop(e, buildingId)}
+                                          onDragEnd={handleDragEnd}
+                                        >
+                                          <span className="drag-handle">
+                                            <Icon name="grip" size={11} />
+                                          </span>
+                                          <span className="menu-child-label">{building.name}</span>
+                                        </li>
+                                      )
+                                    })
+                                  : item.children.map((child) => {
+                                      const childActive = child.id === 'parc'
+                                        ? activePage === 'parc' && !activeBuilding
+                                        : Boolean(activeBuilding) && buildingSlug(activeBuilding) === child.id
+                                      return (
+                                        <li className={`menu-child ${childActive ? 'active' : ''}`} key={child.id}>
+                                          <a
+                                            href={child.path}
+                                            aria-current={childActive ? 'page' : undefined}
+                                            onClick={(event) => {
+                                              event.preventDefault()
+                                              if (child.id === 'parc') {
+                                                navigate('parc')
+                                              } else {
+                                                const building = buildings.find((entry) => buildingSlug(entry) === child.id)
+                                                if (building) navigateBuilding(building)
+                                              }
+                                            }}
+                                          >
+                                            <Icon name={child.id === 'parc' ? 'monitor' : 'building'} size={11} />
+                                            <span>{child.label}</span>
+                                          </a>
+                                        </li>
+                                      )
+                                    })}
+                                {buildingsEditMode ? (
+                                  <li className="menu-child menu-child-action">
+                                    <button type="button" onClick={saveBuildingOrder} style={{ color: 'var(--success)' }}>
+                                      <Icon name="check" size={11} /> Enregistrer l'ordre
+                                    </button>
                                   </li>
-                                )
-                              })}
-                              <li className="menu-child menu-child-action">
-                                <button type="button" onClick={() => { navigate('parc'); openBuildingModal() }}>
-                                  <Icon name="plus" size={11} /> Ajouter un bâtiment
-                                </button>
-                              </li>
-                            </ul>
-                          )}
+                                ) : (
+                                  <>
+                                    <li className="menu-child menu-child-action">
+                                      <button type="button" onClick={() => { navigate('parc'); openBuildingModal() }}>
+                                        <Icon name="plus" size={11} /> Ajouter un bâtiment
+                                      </button>
+                                    </li>
+                                    <li className="menu-child menu-child-action">
+                                      <button type="button" onClick={() => setBuildingsEditMode(true)} style={{ color: 'var(--brand)' }}>
+                                        <Icon name="pencil" size={11} /> Modifier l'ordre
+                                      </button>
+                                    </li>
+                                  </>
+                                )}
+                              </ul>
+                            )}
                         </div>
                       )
                     })}
@@ -663,7 +763,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main id="main" className="p-3">
+      <main id="main" className={`p-3 ${activePage === 'utilisateurs' ? 'users-page-main' : ''} ${activePage === 'logiciels' ? 'logiciels-page-main' : ''}`}>
         <div id="pjax-container">
           <section className="content">
             {!canAccessActivePage ? (
@@ -711,10 +811,6 @@ export default function App() {
                 }}
               />
             ))}
-            <footer className="page-footer">
-              <span>LyuX Administration</span>
-              <span>Opération Manchot 2026</span>
-            </footer>
           </section>
         </div>
       </main>
@@ -741,3 +837,7 @@ export default function App() {
     </div>
   )
 }
+
+
+
+

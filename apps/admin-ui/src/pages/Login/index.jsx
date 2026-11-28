@@ -25,12 +25,6 @@ export default function Login({ onSuccess }) {
     }
   }
 
-  const fillDemo = () => {
-    setUsername('lyux-admin')
-    setPassword('LyuxAdmin2026!')
-    setError('')
-  }
-
   return (
     <div className="login-shell">
       <form className="login-box" onSubmit={handleSubmit}>
@@ -91,9 +85,6 @@ export default function Login({ onSuccess }) {
 
         <div className="login-footer">
           <span>Serveur : api.lyux.lan</span>
-          <button type="button" className="login-demo-btn" onClick={fillDemo}>
-            Remplir compte labo
-          </button>
         </div>
       </form>
     </div>

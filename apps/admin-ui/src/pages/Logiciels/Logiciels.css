@@ -1,48 +1,141 @@
 /* Page « Logiciels » — liste de noms sélectionnables et fiche de droite. */
 
-.software-layout {
+.software-split {
   display: grid;
-  grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
+  grid-template-columns: minmax(290px, 370px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
-/* La liste ne contient que le nom : la sélection est portée par le style. */
-.software-picker {
-  display: grid;
-  gap: 4px;
-  max-height: 520px;
+.software-split > .card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-bottom: 0;
+  overflow: hidden;
+}
+
+.software-split > .card > .card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.software-split > .card:first-child > .card-body {
+  overflow: hidden;
+}
+
+.software-split > .card:last-child > .card-body {
   overflow-y: auto;
-  padding-right: 4px;
+}
+
+.toolbar-wrap {
+  flex: 0 0 auto;
+  margin: -12px -16px 8px;
+}
+
+.software-list {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+  align-content: start;
 }
 
 .software-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
-  font-size: 11.5px;
-  font-weight: 600;
   text-align: left;
   cursor: pointer;
-  transition: border-color .15s ease, background .15s ease;
 }
-.software-item:hover { background: var(--surface-3); border-color: var(--border-strong); }
-.software-item:focus-visible { outline: 1px solid var(--brand); }
+
+.software-item:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+}
+
 .software-item.selected {
   border-color: var(--brand);
   background: var(--brand-soft);
-  color: var(--brand);
+}
+
+.software-item-icon {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--surface-3);
+}
+
+.software-item-icon img {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.software-item-icon span {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.software-item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.software-item-meta strong {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.software-item-meta small {
+  font-size: 10px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.software-item-desc {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 3px;
 }
 
 /* ---------- Fiche de l'application sélectionnée ---------- */
 
 .software-info-panel {
-  position: sticky;
-  top: 12px;
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -72,21 +165,57 @@
 .software-info-head {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   padding-bottom: 11px;
   border-bottom: 1px solid var(--border);
 }
-.software-info-icon {
+
+.software-info-app-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
   display: inline-grid;
   place-items: center;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  font-size: 24px;
+  line-height: 1;
 }
-.software-info-title { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
-.software-info-title strong { font-size: 12.5px; overflow-wrap: anywhere; }
-.software-info-title small { color: var(--text-subtle); font-size: 10px; }
+.software-info-app-icon img {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.software-info-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.software-info-version-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  flex-wrap: wrap;
+}
+.software-info-version-source .version { color: var(--text); }
+.software-info-version-source .sep { color: var(--text-muted); }
+.software-info-version-source .source { color: var(--text-muted); font-weight: 500; }
+.software-info-version-source .muted { color: var(--text-muted); font-weight: 400; }
+
+.software-info-id {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-family: var(--font-mono, monospace);
+}
+
 .software-info-head .badge { white-space: nowrap; }
 
 .software-info-description {
@@ -130,29 +259,6 @@
   border-top: 1px solid var(--border);
 }
 
-.software-info-footnote {
-  margin: 9px 0 0;
-  color: var(--text-subtle);
-  font-size: 9.5px;
-  text-align: center;
-}
-
-/* Modale d'ajout : vérification de version simulée et rappel du périmètre. */
-.version-check {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-.version-check .form-field { flex: 1; min-width: 0; }
-.version-check .btn { margin-bottom: 1px; }
-
-.modal-note {
-  margin: 14px 0 0;
-  color: var(--text-muted);
-  font-size: 10.5px;
-  line-height: 1.5;
-}
-
 .software-link,
 .software-args {
   display: block;
@@ -164,8 +270,11 @@
 .software-link { color: var(--brand); }
 .software-args { color: var(--text); }
 
-@media (max-width: 880px) {
-  .software-layout { grid-template-columns: 1fr; }
-  .software-info-panel { position: static; }
-  .software-picker { max-height: none; }
+@media (max-width: 900px) {
+  .software-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr);
+    height: 100%;
+    min-height: 0;
+  }
 }
