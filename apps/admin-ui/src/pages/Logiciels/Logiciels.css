@@ -109,33 +109,46 @@
 .software-info-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding-bottom: 11px;
   border-bottom: 1px solid var(--border);
 }
 .software-info-app-icon {
   display: inline-grid;
   place-items: center;
-  flex: 0 0 34px;
-  width: 34px;
-  height: 34px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
   border-radius: 9px;
   background: var(--surface-3);
+  flex-shrink: 0;
 }
 .software-info-app-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
-.software-info-app-icon span { font-size: 20px; line-height: 34px; }
-.software-info-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.software-info-version-source {
+.software-info-app-icon span { font-size: 24px; line-height: 40px; }
+.software-info-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.software-info-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.software-info-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.software-info-id { color: var(--text-muted); font-size: 11px; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; overflow-wrap: anywhere; }
+.software-info-provenance {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
-.software-info-version-source .version { font-weight: 650; color: var(--text); }
-.software-info-version-source .sep { opacity: .6; }
-.software-info-version-source .source { font-size: 10.5px; }
-.software-info-id { color: var(--text-muted); font-size: 10.5px; }
+.software-info-provenance .source { font-weight: 600; color: var(--text); }
+.software-info-provenance .sep { opacity: .6; }
+.software-info-provenance .format { font-size: 10px; }
 .software-info-head .badge { white-space: nowrap; flex-shrink: 0; }
 
 .software-info-description {
