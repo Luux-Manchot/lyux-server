@@ -63,8 +63,8 @@ export default function Logiciels({ notify }) {
       category: values.category,
       version: values.version,
       target: values.target,
-      allowed_roles: values.allowedRoles || ['eleve', 'prof', 'admin'],
-      allowed_groups: values.allowedRoles || ['eleve', 'prof', 'admin'],
+      allowed_roles: ['admin'],
+      allowed_groups: ['admin'],
       source: values.source || 'Dépôt LyuX',
       format: values.format || 'Paquet .deb',
       description: values.description || '',
@@ -82,30 +82,12 @@ export default function Logiciels({ notify }) {
       setFocusId(created.id)
       notify(`${values.name} ajouté au catalogue serveur.`, 'success')
     } catch (err) {
-      notify(err.message || 'Erreur lors de l’ajout du logiciel.', 'danger')
-    }
-  }
-
-  const handleDeploy = async () => {
-    try {
-      const res = await api.deployApps()
-      notify(res?.message || 'Déploiement applicatif déclenché.', 'success')
-    } catch (err) {
-      notify(err.message || 'Erreur lors du déploiement.', 'danger')
+      notify(err.message || 'Erreur lors de l\'ajout du logiciel.', 'danger')
     }
   }
 
   return (
     <>
-      <PageActions>
-        <Button icon="send" onClick={handleDeploy}>
-          Déployer sur le parc
-        </Button>
-        <Button variant="primary" icon="plus" onClick={() => setShowAppModal(true)}>
-          Ajouter un logiciel
-        </Button>
-      </PageActions>
-
       <SoftwarePanel
         notify={notify}
         search={search}
@@ -121,6 +103,7 @@ export default function Logiciels({ notify }) {
         onDeleted={(deletedId) =>
           setCatalog((current) => current.filter((item) => item.id !== deletedId))
         }
+        onAddApp={() => setShowAppModal(true)}
       />
 
       <SoftwareModal

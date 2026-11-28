@@ -5,7 +5,7 @@ import { Icon } from '../../../icons.jsx'
 const ACTIONS = [
   { label: 'Bâtiments & salles', icon: 'building', page: 'parc' },
   { label: 'Postes & Mises à jour', icon: 'monitor', page: 'pilotage' },
-  { label: 'Catalogue logiciels', icon: 'layers', page: 'logiciels' },
+  { label: 'Logiciels', icon: 'layers', page: 'logiciels' },
   { label: 'Comptes & Classes', icon: 'users', page: 'utilisateurs' },
 ]
 

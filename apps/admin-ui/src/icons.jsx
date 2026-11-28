@@ -53,6 +53,7 @@ const ICON_CLASSES = {
   graduation: 'graduation-cap',
   briefcase: 'briefcase',
   layers: 'layers',
+  cube: 'cube',
   filter: 'filter',
   save: 'save',
   external: 'external-link-alt',
@@ -62,6 +63,7 @@ const ICON_CLASSES = {
   globe: 'globe',
   database: 'database',
   circle: 'circle',
+  grip: 'grip-lines',
 }
 
 export function Icon({ name, size = 16, className = '', ...rest }) {

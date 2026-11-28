@@ -1,9 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, PageActions, Tabs } from '../../components.jsx'
 import { api } from '../../api/client.js'
 import './Utilisateurs.css'
-import ClassesPanel from './components/ClassesPanel.jsx'
-import ClassModal from './components/ClassModal.jsx'
 import UsersPanel from './components/UsersPanel.jsx'
 import UserModal from './components/UserModal.jsx'
 
@@ -11,11 +8,9 @@ export default function Utilisateurs({ notify, permissions = {} }) {
   const [users, setUsers] = useState([])
   const [classes, setClasses] = useState([])
   const [machines, setMachines] = useState([])
-  const [tab, setTab] = useState('users')
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [showUserModal, setShowUserModal] = useState(false)
-  const [showClassModal, setShowClassModal] = useState(false)
   const canManageUsers = permissions['users.manage'] !== false
 
   const loadData = () => {
@@ -70,51 +65,21 @@ export default function Utilisateurs({ notify, permissions = {} }) {
 
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14, borderBottom: '1px solid var(--border)' }}>
-        <div className="nav nav-tabs tabs" style={{ marginBottom: 0, borderBottom: 0 }}>
-          <button
-            type="button"
-            className={`nav-link tab ${tab === 'users' ? 'active' : ''}`}
-            onClick={() => setTab('users')}
-          >
-            Comptes ({users.length})
-          </button>
-          <button
-            type="button"
-            className={`nav-link tab ${tab === 'classes' ? 'active' : ''}`}
-            onClick={() => setTab('classes')}
-          >
-            Classes & groupes ({classes.length})
-          </button>
-        </div>
-        {tab === 'classes' && canManageUsers && (
-          <Button variant="primary" size="sm" icon="plus" onClick={() => setShowClassModal(true)}>
-            Nouvelle classe
-          </Button>
-        )}
-      </div>
-
-      {tab === 'users' ? (
-        <UsersPanel
-          notify={notify}
-          search={search}
-          onSearch={setSearch}
-          roleFilter={roleFilter}
-          onRoleFilterChange={setRoleFilter}
-          rows={filteredUsers}
-          allUsers={users}
-          classes={classes}
-          machines={machines}
-          canManage={canManageUsers}
-          onUserUpdated={loadData}
-          onAddUser={() => setShowUserModal(true)}
-        />
-      ) : (
-        <ClassesPanel classes={classes} notify={notify} />
-      )}
+      <UsersPanel
+        notify={notify}
+        search={search}
+        onSearch={setSearch}
+        roleFilter={roleFilter}
+        onRoleFilterChange={setRoleFilter}
+        rows={filteredUsers}
+        classes={classes}
+        machines={machines}
+        canManage={canManageUsers}
+        onUserUpdated={loadData}
+        onAddUser={() => setShowUserModal(true)}
+      />
 
       <UserModal open={showUserModal} onClose={() => setShowUserModal(false)} onCreated={loadData} notify={notify} />
-      <ClassModal open={showClassModal} onClose={() => setShowClassModal(false)} onCreated={loadData} notify={notify} />
     </>
   )
 }

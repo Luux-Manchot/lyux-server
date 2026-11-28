@@ -1827,6 +1827,65 @@ def get_fleet_versions():
         "clients": res_list
     }
 
+
+# ---------------------------------------------------------------------------
+# Sessions actives (Admin UI – UsersPanel)
+# ---------------------------------------------------------------------------
+
+ACTIVE_SESSIONS: Dict[str, Any] = {}  # username -> session info
+
+
+@app.get("/api/v1/sessions/active")
+def get_active_sessions():
+    """Renvoie les sessions PAM/LDAP actives connues du serveur."""
+    return list(ACTIVE_SESSIONS.values())
+
+
+# ---------------------------------------------------------------------------
+# Ordre des bâtiments (Admin UI – drag-and-drop sidebar)
+# ---------------------------------------------------------------------------
+
+ADMIN_STATE_PATH = Path(os.environ.get("LYUX_ADMIN_STATE", "/var/lib/lyux/admin_state.json"))
+
+
+def _load_admin_state() -> Dict[str, Any]:
+    if ADMIN_STATE_PATH.exists():
+        try:
+            return json.loads(ADMIN_STATE_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _save_admin_state(state: Dict[str, Any]) -> None:
+    ADMIN_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    ADMIN_STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+class BuildingsOrderRequest(BaseModel):
+    order: List[str]  # liste d'IDs de bâtiments dans l'ordre souhaité
+
+
+@app.put("/api/v1/buildings/order")
+@app.post("/api/v1/buildings/order")
+def update_buildings_order(req: BuildingsOrderRequest):
+    """Persiste l'ordre des bâtiments défini par l'admin dans la sidebar."""
+    state = _load_admin_state()
+    state["buildings_order"] = req.order
+    try:
+        _save_admin_state(state)
+    except OSError as exc:
+        raise HTTPException(status_code=500, detail=f"Impossible de persister l'ordre : {exc}") from exc
+    return {"success": True, "order": req.order}
+
+
+@app.get("/api/v1/buildings/order")
+def get_buildings_order():
+    """Retourne l'ordre des bâtiments sauvegardé."""
+    state = _load_admin_state()
+    return {"order": state.get("buildings_order", [])}
+
+
 # Inventaire complet des machines avec détection en temps réel (ping + versions + sessions)
 INVENTORY_FLEET = [
     {"id": "1", "hostname": "LyuX-C14-PC01", "ip": "192.168.10.13", "mac": "08:00:27:f0:45:15", "building": "C", "room": "C14", "version": "1.0.0", "build": "20261122", "auto_update": True},

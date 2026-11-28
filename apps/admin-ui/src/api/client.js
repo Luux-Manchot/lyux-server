@@ -91,6 +91,11 @@ export const api = {
     }),
   deleteBuilding: (id) =>
     apiRequest(`/api/v1/buildings/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateBuildingsOrder: (payload) =>
+    apiRequest('/api/v1/buildings/order', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   getRooms: (buildingId) =>
     apiRequest(buildingId ? `/api/v1/rooms?building_id=${encodeURIComponent(buildingId)}` : '/api/v1/rooms'),
@@ -154,6 +159,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, new_password: newPassword }),
     }),
+  getSessions: () => apiRequest('/api/v1/sessions/active'),
   getClasses: () => apiRequest('/api/v1/classes'),
   createClass: (payload) =>
     apiRequest('/api/v1/classes', {
