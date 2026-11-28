@@ -41,15 +41,18 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
           </span>
         )}
         <div className="software-info-meta">
-          <div className="software-info-version-source">
-            {app.version && app.version !== '—' && <span className="version">{app.version}</span>}
-            {(app.version && app.version !== '—' && app.source) && <span className="sep">•</span>}
-            {app.source && app.source !== '—' && <span className="source">{app.source}</span>}
-            {!app.version && !app.source && <span className="muted">Version / source inconnue</span>}
+          <div className="software-info-name-row">
+            <strong className="software-info-name">{app.name}</strong>
+            <Badge tone={status.tone} dot>{status.label}</Badge>
           </div>
-          <div className="software-info-id">{app.id} · {app.format || 'Paquet .deb'}</div>
+          <div className="software-info-id">{app.id}</div>
+          <div className="software-info-provenance">
+            {app.source && app.source !== '—' && <span className="source">{app.source}</span>}
+            {(app.source && app.source !== '—' && app.format) && <span className="sep">·</span>}
+            {app.format && app.format !== '—' && <span className="format">{app.format}</span>}
+            {!app.source && !app.format && <span className="muted">Provenance inconnue</span>}
+          </div>
         </div>
-        <Badge tone={status.tone} dot>{status.label}</Badge>
       </div>
 
       {app.description && <p className="software-info-description">{app.description}</p>}
