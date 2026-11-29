@@ -8,6 +8,109 @@ const SOURCES = [
   { value: 'Site officiel', label: 'Site officiel / autre' },
 ]
 
+const SCHOOL_APPS = [
+  {
+    name: 'Regressi',
+    package: 'regressi',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Physique-Chimie',
+    description: 'Acquisition et traitement de données expérimentales pour le lycée.',
+    icon: '📊',
+  },
+  {
+    name: 'Pymecavideo',
+    package: 'pymecavideo',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Physique-Chimie',
+    description: 'Analyse cinématique de mouvements à partir de vidéos.',
+    icon: '🎥',
+  },
+  {
+    name: 'Thonny',
+    package: 'thonny',
+    source: 'Flathub',
+    format: 'Flatpak',
+    version: 'latest',
+    category: 'Programmation',
+    description: 'Environnement Python dédié à l’apprentissage du code.',
+    icon: '🐍',
+  },
+  {
+    name: 'Firefox',
+    package: 'firefox-esr',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Internet',
+    description: 'Navigateur web ESR pour les établissements scolaires.',
+    icon: '🦊',
+  },
+  {
+    name: 'LibreOffice',
+    package: 'libreoffice',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Bureautique',
+    description: 'Suite bureautique complète (Writer, Calc, Impress…).',
+    icon: '📄',
+  },
+  {
+    name: 'Inkscape',
+    package: 'inkscape',
+    source: 'Flathub',
+    format: 'Flatpak',
+    version: 'latest',
+    category: 'Graphisme',
+    description: 'Éditeur de graphisme vectoriel SVG.',
+    icon: '🎨',
+  },
+  {
+    name: 'GIMP',
+    package: 'gimp',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Graphisme',
+    description: 'Traitement d’images et retouche photo.',
+    icon: '🖼️',
+  },
+  {
+    name: 'VLC',
+    package: 'vlc',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Multimédia',
+    description: 'Lecteur multimédia polyvalent.',
+    icon: '🎬',
+  },
+  {
+    name: 'GeoGebra',
+    package: 'geogebra',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Mathématiques',
+    description: 'Géométrie, algèbre et calcul littéral dynamiques.',
+    icon: '📐',
+  },
+  {
+    name: 'Scratch',
+    package: 'scratch',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Programmation',
+    description: 'Programmation visuelle par blocs pour les débutants.',
+    icon: '🐱',
+  },
+]
+
 export default function SoftwareModal({ open, onClose, notify, onAdd, categories = [] }) {
   const [tab, setTab] = useState('store')
   const [storeQuery, setStoreQuery] = useState('')
@@ -54,6 +157,24 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
     onClose()
   }
 
+  const addSchoolApp = (app) => {
+    onAdd({
+      name: app.name,
+      package: app.package,
+      category: app.category,
+      source: app.source,
+      format: app.format,
+      version: app.version,
+      description: app.description,
+      icon: app.icon,
+      link: '',
+      target: 'Tous les postes',
+      allowedRoles: ['admin'],
+      launchArgs: '',
+    })
+    notify(`${app.name} ajouté au catalogue.`, 'success')
+  }
+
   const submit = () => {
     if (tab === 'store') {
       if (!selectedStoreApp) {
@@ -75,6 +196,11 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         launchArgs: '',
       })
       close()
+      return
+    }
+
+    if (tab === 'school') {
+      notify('Cliquez sur « Ajouter » sur la fiche d’un logiciel scolaire.', 'info')
       return
     }
 
@@ -105,9 +231,11 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
       footer={
         <>
           <Button onClick={close}>Annuler</Button>
-          <Button variant="primary" icon="download" onClick={submit}>
-            Ajouter
-          </Button>
+          {tab !== 'school' && (
+            <Button variant="primary" icon="download" onClick={submit}>
+              Ajouter
+            </Button>
+          )}
         </>
       }
     >
@@ -117,6 +245,9 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         </Button>
         <Button size="sm" variant={tab === 'manual' ? 'primary' : 'default'} onClick={() => setTab('manual')}>
           Ajout manuel (.deb / Flatpak)
+        </Button>
+        <Button size="sm" variant={tab === 'school' ? 'primary' : 'default'} onClick={() => setTab('school')}>
+          Logiciels scolaires
         </Button>
       </div>
 
@@ -198,6 +329,56 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                 </button>
               )
             })}
+          </div>
+        </div>
+      ) : tab === 'school' ? (
+        <div className="form-stack">
+          <p style={{ margin: '0 0 10px', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+            Sélectionnez un logiciel éducatif pré-configuré et cliquez sur « Ajouter ».
+          </p>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+              gap: '12px',
+              maxHeight: '450px',
+              overflowY: 'auto',
+              padding: '4px',
+            }}
+          >
+            {SCHOOL_APPS.map((app) => (
+              <div
+                key={app.package}
+                style={{
+                  border: '1px solid var(--border)',
+                  borderRadius: '8px',
+                  background: 'var(--surface)',
+                  padding: '12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <span style={{ fontSize: '26px' }}>{app.icon}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <strong style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
+                      {app.name}
+                    </strong>
+                    <small style={{ color: 'var(--text-muted)', fontSize: '10.5px', display: 'block' }}>{app.package}</small>
+                  </div>
+                  <Badge tone={app.format === 'Flatpak' ? 'info' : 'neutral'} style={{ fontSize: '10px' }}>{app.format}</Badge>
+                </div>
+                <p style={{ margin: '0', fontSize: '11px', color: 'var(--text-muted)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                  {app.description}
+                </p>
+                <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
+                  <Button size="sm" variant="primary" icon="plus" onClick={() => addSchoolApp(app)}>
+                    Ajouter
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       ) : (
