@@ -56,7 +56,6 @@ const ICON_CLASSES = {
   cube: 'cube',
   filter: 'filter',
   save: 'save',
-  grip: 'grip-lines',
   external: 'external-link-alt',
   power: 'power-off',
   wifi: 'wifi',
