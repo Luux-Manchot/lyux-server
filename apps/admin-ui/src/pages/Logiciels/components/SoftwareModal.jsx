@@ -18,7 +18,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Physique-Chimie',
     description: 'Acquisition et traitement de données expérimentales pour le lycée.',
-    icon: '📊',
+    iconName: 'chartLine',
   },
   {
     name: 'Pymecavideo',
@@ -28,7 +28,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Physique-Chimie',
     description: 'Analyse cinématique de mouvements à partir de vidéos.',
-    icon: '🎥',
+    iconName: 'video',
   },
   {
     name: 'Thonny',
@@ -38,8 +38,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Programmation',
     description: 'Environnement Python dédié à l’apprentissage du code.',
-    icon: '🐍',
-    iconUrl: 'https://thonny.org/img/thonny-logo.svg',
+    iconName: 'code',
   },
   {
     name: 'Firefox',
@@ -49,8 +48,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Internet',
     description: 'Navigateur web ESR pour les établissements scolaires.',
-    icon: '🦊',
-    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Firefox_logo%2C_2019.svg/128px-Firefox_logo%2C_2019.svg.png',
+    iconName: 'firefox',
   },
   {
     name: 'LibreOffice',
@@ -60,8 +58,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Bureautique',
     description: 'Suite bureautique complète (Writer, Calc, Impress…).',
-    icon: '📄',
-    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/43/LibreOffice_7.0_icon.svg/128px-LibreOffice_7.0_icon.svg.png',
+    iconName: 'fileWord',
   },
   {
     name: 'Inkscape',
@@ -71,8 +68,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Graphisme',
     description: 'Éditeur de graphisme vectoriel SVG.',
-    icon: '🎨',
-    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Inkscape_logo_%28wordmark%29.svg/128px-Inkscape_logo_%28wordmark%29.svg.png',
+    iconName: 'pencilRuler',
   },
   {
     name: 'GIMP',
@@ -82,8 +78,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Graphisme',
     description: 'Traitement d’images et retouche photo.',
-    icon: '🖼️',
-    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Gimp_icon.svg/128px-Gimp_icon.svg.png',
+    iconName: 'image',
   },
   {
     name: 'VLC',
@@ -93,8 +88,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Multimédia',
     description: 'Lecteur multimédia polyvalent.',
-    icon: '🎬',
-    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/VLC_logo_and_wordmark.svg/128px-VLC_logo_and_wordmark.svg.png',
+    iconName: 'playCircle',
   },
   {
     name: 'GeoGebra',
@@ -104,7 +98,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Mathématiques',
     description: 'Géométrie, algèbre et calcul littéral dynamiques.',
-    icon: '📐',
+    iconName: 'calculator',
   },
   {
     name: 'Scratch',
@@ -114,8 +108,7 @@ const SCHOOL_APPS = [
     version: 'latest',
     category: 'Programmation',
     description: 'Programmation visuelle par blocs pour les débutants.',
-    icon: '🐱',
-    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8d/Scratch_cat.svg/128px-Scratch_cat.svg.png',
+    iconName: 'cat',
   },
 ]
 
@@ -178,7 +171,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
       format: app.format,
       version: app.version,
       description: app.description,
-      icon: app.iconUrl || app.icon,
+      icon: app.iconName,
       link: '',
       target: 'Tous les postes',
       allowedRoles: ['admin'],
@@ -366,13 +359,9 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                       gap: '8px',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      {app.iconUrl && !isFailed(app.iconUrl) ? (
-                        <img src={app.iconUrl} alt="" style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'contain' }} onError={(e) => markFailed(app.iconUrl)} />
-                      ) : (
-                        <span style={{ fontSize: '26px' }}>{app.icon}</span>
-                      )}
-                      <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <Icon name={app.iconName} size={24} style={{ opacity: 0.85 }} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
                         <strong style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
                           {app.name}
                         </strong>
