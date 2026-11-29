@@ -292,8 +292,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
                   gap: '10px',
-                  maxHeight: '400px',
-                  overflowY: 'auto',
+                  minHeight: 0,
                   padding: '4px',
                 }}
               >
@@ -350,8 +349,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
                   gap: '12px',
-                  maxHeight: '400px',
-                  overflowY: 'auto',
+                  minHeight: 0,
                   padding: '4px',
                 }}
               >
