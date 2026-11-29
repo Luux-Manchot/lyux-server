@@ -24,6 +24,7 @@ export default function Logiciels({ notify }) {
       .then((res) => {
         if (Array.isArray(res)) {
           setCatalog(res.map((a) => ({
+            enabled: true,
             status: 'deployed',
             category: 'Système',
             version: '—',
@@ -65,6 +66,7 @@ export default function Logiciels({ notify }) {
       target: values.target,
       allowed_roles: ['admin'],
       allowed_groups: ['admin'],
+      enabled: true,
       source: values.source || 'Dépôt LyuX',
       format: values.format || 'Paquet .deb',
       description: values.description || '',
