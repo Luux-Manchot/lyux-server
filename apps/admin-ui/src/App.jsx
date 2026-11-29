@@ -8,7 +8,7 @@ import Dashboard from './pages/Dashboard/index.jsx'
 import Parc from './pages/Parc/index.jsx'
 import ParcBatiment from './pages/ParcBatiment/index.jsx'
 import ParcSalle from './pages/ParcSalle/index.jsx'
-import Pilotage from './pages/Pilotage/index.jsx'
+
 import Paquets from './pages/Paquets/index.jsx'
 import Utilisateurs from './pages/Utilisateurs/index.jsx'
 import Logiciels from './pages/Logiciels/index.jsx'
@@ -30,7 +30,7 @@ const NAV_GROUPS = [
     label: 'Parc & Postes',
     items: [
       { id: 'parc', label: 'Bâtiments & salles', icon: 'building', perm: 'parc.view' },
-      { id: 'pilotage', label: 'Postes & Mises à jour', icon: 'monitor', perm: 'parc.view' },
+
     ],
   },
   {
@@ -38,7 +38,7 @@ const NAV_GROUPS = [
     items: [
       { id: 'profils', label: 'Profils & Personnalisation', icon: 'sliders', perm: 'profiles.view' },
       { id: 'logiciels', label: 'Logiciels', icon: 'cube', perm: 'apps.view' },
-      { id: 'paquets', label: 'Versions OS & Dépôt', icon: 'package', perm: 'releases.view' },
+      { id: 'paquets', label: 'Version', icon: 'package', perm: 'releases.view' },
     ],
   },
   {
@@ -75,7 +75,7 @@ const normalize = (value) => value
 const PAGES = {
   dashboard: Dashboard,
   parc: Parc,
-  pilotage: Pilotage,
+
   paquets: Paquets,
   utilisateurs: Utilisateurs,
   logiciels: Logiciels,
@@ -553,7 +553,7 @@ export default function App() {
                   <button
                     type="button"
                     className="notifications-footer"
-                    onClick={() => { navigate('pilotage'); setNotificationsOpen(false) }}
+                     onClick={() => { navigate('paquets'); setNotificationsOpen(false) }}
                   >
                     Voir le journal d'activité
                   </button>

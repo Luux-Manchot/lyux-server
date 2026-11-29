@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import socket
 import time
 from pathlib import Path
@@ -100,35 +101,57 @@ DEFAULT_RELEASE_POLICY = {
     "canary_room": "C14",
 }
 
-DEFAULT_SETUP = {
-    "configured": False,
-    "school_name": "Lycée Opération Manchot",
-    "uai_code": "",
-    "academy": "",
-    "school_year": "2026 – 2027",
-    "domain": "lyux.lan",
-    "admin_email": "administration@lyux.lan",
-    "timezone": "Europe/Paris",
-    "network": {
-        "server_ip": "192.168.10.1",
-        "subnet": "192.168.10.0/24",
-        "gateway": "192.168.10.254",
-        "dns": "192.168.10.1",
-    },
-    "modules": {
-        "samba_ad": True,
-        "glpi": True,
-        "uptime_kuma": True,
-        "apt_cache": True,
-        "veyon": True,
-        "sso": False,
-    },
-    "enrollment_enabled": True,
-    "auto_update": True,
-    "update_window": "22:00 – 05:00",
-    "default_profiles": ["standard", "nsi", "sciences", "multimedia"],
-    "updated_at": None,
-}
+def _is_fresh_install() -> bool:
+    return os.getenv("LYUX_FRESH_INSTALL", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _detect_server_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("1.1.1.1", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    return "192.168.10.1"
+
+
+def _build_default_setup() -> Dict[str, Any]:
+    fresh = _is_fresh_install()
+    detected_ip = _detect_server_ip() if fresh else "192.168.10.1"
+    return {
+        "configured": False,
+        "school_name": "" if fresh else "Lycée Opération Manchot",
+        "uai_code": "",
+        "academy": "",
+        "school_year": "2026 – 2027",
+        "domain": "lyux.lan",
+        "admin_email": "" if fresh else "administration@lyux.lan",
+        "timezone": "Europe/Paris",
+        "network": {
+            "server_ip": detected_ip,
+            "subnet": "192.168.10.0/24",
+            "gateway": "192.168.10.254",
+            "dns": detected_ip,
+        },
+        "modules": {
+            "samba_ad": True,
+            "glpi": True,
+            "uptime_kuma": True,
+            "apt_cache": True,
+            "veyon": True,
+            "sso": False,
+        },
+        "enrollment_enabled": True,
+        "auto_update": True,
+        "update_window": "22:00 – 05:00",
+        "default_profiles": ["standard", "nsi", "sciences", "multimedia"],
+        "updated_at": None,
+    }
+
+
+DEFAULT_SETUP = _build_default_setup()
 
 
 def _load_state() -> Dict[str, Any]:
@@ -138,7 +161,7 @@ def _load_state() -> Dict[str, Any]:
         except Exception:
             pass
     return {
-        "setup": dict(DEFAULT_SETUP),
+        "setup": _build_default_setup(),
         "roles": list(DEFAULT_ROLES),
         "permission_matrix": list(DEFAULT_PERMISSION_MATRIX),
         "releases": list(DEFAULT_RELEASES),
@@ -328,6 +351,95 @@ class UserUpdatePayload(BaseModel):
     classe: Optional[str] = None
     groups: Optional[List[str]] = None
     status: Optional[str] = None
+
+
+# ------------------------------------------------------------------------------
+# Bootstrap / Initialisation First-Run (Administrateur Suprême)
+# ------------------------------------------------------------------------------
+
+class BootstrapSupremeAdminPayload(BaseModel):
+    username: str
+    display_name: str
+    password: str
+    email: Optional[str] = ""
+
+
+def _has_supreme_admin(users: List[Dict[str, Any]]) -> bool:
+    return any(bool(u.get("is_supreme")) or u.get("role") == "admin" for u in users)
+
+
+@router.get("/bootstrap/status")
+def bootstrap_status():
+    main_mod = _get_main_module()
+    setup = _STATE.get("setup", DEFAULT_SETUP)
+    return {
+        "has_supreme_admin": _has_supreme_admin(main_mod.TEST_USERS),
+        "configured": bool(setup.get("configured", False)),
+        "fresh_install": _is_fresh_install(),
+        "detected_ip": _detect_server_ip(),
+    }
+
+
+@router.post("/bootstrap/supreme-admin")
+def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload):
+    main_mod = _get_main_module()
+    if _has_supreme_admin(main_mod.TEST_USERS):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Un administrateur suprême existe déjà.",
+        )
+
+    username = (req.username or "").strip().lower()
+    display_name = (req.display_name or "").strip()
+    password = req.password or ""
+
+    if not re.fullmatch(r"[a-z0-9._-]{3,32}", username):
+        raise HTTPException(
+            status_code=400,
+            detail="Identifiant invalide (3 à 32 caractères : lettres, chiffres, '.', '_', '-').",
+        )
+    if not display_name:
+        raise HTTPException(status_code=400, detail="Le nom complet est requis.")
+    if len(password) < 8:
+        raise HTTPException(
+            status_code=400,
+            detail="Le mot de passe doit contenir au moins 8 caractères.",
+        )
+
+    new_user = {
+        "username": username,
+        "display_name": display_name,
+        "email": (req.email or "").strip(),
+        "role": "admin",
+        "roles": ["admin"],
+        "classe": "Administration",
+        "password": password,
+        "room": "ALL",
+        "app": "Console Système & Administration",
+        "status": "active",
+        "is_supreme": True,
+    }
+    main_mod.TEST_USERS.append(new_user)
+    main_mod.save_users_state()
+
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    user_view = build_user_rbac_view(new_user, roles_catalog, matrix)
+    now = int(time.time())
+    token = _sign_token({
+        "sub": new_user["username"],
+        "role": user_view["effective_role"],
+        "roles": user_view["roles"],
+        "display_name": user_view["display_name"],
+        "iat": now,
+        "exp": now + TOKEN_TTL_SECONDS,
+    })
+    return {
+        "status": "created",
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": TOKEN_TTL_SECONDS,
+        "user": user_view,
+    }
 
 
 # ------------------------------------------------------------------------------
@@ -1222,13 +1334,36 @@ def update_user(
     req: UserUpdatePayload,
     authorization: Optional[str] = Header(default=None),
 ):
-    _require_permission(authorization, "users.manage")
+    actor = _require_permission(authorization, "users.manage")["username"]
     main_mod = _get_main_module()
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     valid_ids = {r["id"] for r in roles_catalog}
     target = username.strip().lower()
     for u in main_mod.TEST_USERS:
         if u.get("username", "").lower() == target:
+            if u.get("is_supreme"):
+                if req.status is not None and req.status != "active":
+                    raise HTTPException(
+                        status_code=403,
+                        detail="L'administrateur suprême ne peut pas être désactivé.",
+                    )
+                if req.roles is not None:
+                    requested = normalize_user_roles(req.roles, None, valid_ids)
+                    if requested != ["admin"]:
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Le rôle de l'administrateur suprême ne peut pas être modifié.",
+                        )
+                elif req.role is not None and normalize_role_id(req.role) != "admin":
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Le rôle de l'administrateur suprême ne peut pas être modifié.",
+                    )
+                if actor.lower() != target:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Seul l'administrateur suprême peut modifier son propre profil.",
+                    )
             if req.display_name is not None:
                 u["display_name"] = req.display_name.strip()
             if req.roles is not None:
@@ -1257,12 +1392,17 @@ def delete_user(username: str, authorization: Optional[str] = Header(default=Non
     actor = _require_permission(authorization, "users.manage")["username"]
     main_mod = _get_main_module()
     target = username.strip().lower()
-    if target == actor.lower():
-        raise HTTPException(status_code=400, detail="Impossible de supprimer votre propre compte actif.")
     idx = next((i for i, u in enumerate(main_mod.TEST_USERS) if u.get("username", "").lower() == target), None)
     if idx is None:
         raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
     user_obj = main_mod.TEST_USERS[idx]
+    if user_obj.get("is_supreme"):
+        raise HTTPException(
+            status_code=403,
+            detail="Le compte administrateur suprême est protégé et ne peut pas être supprimé.",
+        )
+    if target == actor.lower():
+        raise HTTPException(status_code=400, detail="Impossible de supprimer votre propre compte actif.")
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     view = build_user_rbac_view(user_obj, roles_catalog, matrix)
     if view["effective_role"] == "admin":
