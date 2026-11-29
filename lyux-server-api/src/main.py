@@ -35,8 +35,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+def is_fresh_install() -> bool:
+    """Retourne True lorsque le serveur démarre en mode installation vierge (sans données démo)."""
+    return os.getenv("LYUX_FRESH_INSTALL", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 # Base de données en mémoire
-ACTIVE_OTPS = {
+ACTIVE_OTPS = {} if is_fresh_install() else {
     "LYUX-DEMO-2026": {"room_id": "B204", "expires_at": "2026-12-31T23:59:59"},
     "LYUX-S102-2026": {"room_id": "S102", "expires_at": "2026-12-31T23:59:59"}
 }
@@ -266,10 +271,12 @@ def load_users_state() -> List[Dict[str, Any]]:
     if USERS_STATE_PATH.exists():
         try:
             data = json.loads(USERS_STATE_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, list) and data:
+            if isinstance(data, list) and (data or is_fresh_install()):
                 return data
         except (OSError, json.JSONDecodeError):
             pass
+    if is_fresh_install():
+        return []
     return [dict(u) for u in DEFAULT_USERS]
 
 
@@ -282,7 +289,7 @@ def save_users_state() -> None:
 
 TEST_USERS = load_users_state()
 
-ENROLLED_MACHINES = {
+ENROLLED_MACHINES = {} if is_fresh_install() else {
     "LyuX-C14-PC01": {"hostname": "LyuX-C14-PC01", "room": "C14", "building_id": "BAT-C", "ip": "192.168.10.13", "mac": "08:00:27:f0:45:15", "user": "Session Libre", "role": "eleve", "locked": False, "status": "online"},
     "LyuX-C14-PC02": {"hostname": "LyuX-C14-PC02", "room": "C14", "building_id": "BAT-C", "ip": "192.168.10.14", "mac": "08:00:27:f0:45:16", "user": "lucas.martin", "role": "eleve", "locked": False, "status": "online"},
     "LyuX-C12-PC01": {"hostname": "LyuX-C12-PC01", "room": "C12", "building_id": "BAT-C", "ip": "192.168.10.12", "mac": "08:00:27:f0:45:12", "user": "Session Libre", "role": "eleve", "locked": False, "status": "offline"},
@@ -291,11 +298,16 @@ ENROLLED_MACHINES = {
     "s102-pc01": {"hostname": "s102-pc01", "room": "S102", "building_id": "BAT-B", "ip": "192.168.100.31", "user": "hugo.dubois", "role": "eleve", "locked": False, "status": "offline"},
 }
 
-ROOM_COUNTERS = {"B204": 3, "S102": 3, "CDI": 1, "VIESCO": 1}
-RECENT_TICKETS = [
+ROOM_COUNTERS = {} if is_fresh_install() else {"B204": 3, "S102": 3, "CDI": 1, "VIESCO": 1}
+RECENT_TICKETS = [] if is_fresh_install() else [
     {"id": "GLPI-#4012", "title": "Écran clignote salle B204 poste 02", "author": "emma.bernard", "status": "En cours", "time": "Il y a 10 min"},
     {"id": "GLPI-#4009", "title": "Besoin de Thonny IDE mis à jour", "author": "thomas.durand", "status": "Résolu", "time": "Il y a 1h"}
 ]
+
+if is_fresh_install():
+    CLASSES_CATALOG.clear()
+    BUILDINGS_CATALOG.clear()
+    ROOM_CATALOG.clear()
 
 class LockRoomRequest(BaseModel):
     room_id: str
@@ -857,13 +869,19 @@ def unlock_all_machines(authorization: Optional[str] = Header(default=None)):
 
 @app.post("/api/v1/control/reset-password")
 def reset_password(req: ResetPasswordRequest, authorization: Optional[str] = Header(default=None)):
+    actor = None
     if authorization:
         from admin_routes import _require_permission
-        _require_permission(authorization, "users.manage")
+        actor = _require_permission(authorization, "users.manage")["username"]
     target = req.username.strip().lower()
     user = next((u for u in TEST_USERS if u["username"].lower() == target), None)
     if not user:
         raise HTTPException(status_code=404, detail="Utilisateur inconnu")
+    if user.get("is_supreme") and (not actor or actor.lower() != target):
+        raise HTTPException(
+            status_code=403,
+            detail="Le mot de passe de l'administrateur suprême ne peut être modifié que par lui-même.",
+        )
     new_pwd = (req.new_password or "").strip() or f"Pass{datetime.datetime.now().strftime('%M%S')}!"
     user["password"] = new_pwd
     save_users_state()
@@ -1810,7 +1828,7 @@ def get_fleet_versions():
     }
 
 # Inventaire complet des machines avec détection en temps réel (ping + versions + sessions)
-INVENTORY_FLEET = [
+INVENTORY_FLEET = [] if is_fresh_install() else [
     {"id": "1", "hostname": "LyuX-C14-PC01", "ip": "192.168.10.13", "mac": "08:00:27:f0:45:15", "building": "C", "room": "C14", "version": "1.0.0", "build": "20261122", "auto_update": True},
     {"id": "2", "hostname": "LyuX-C14-PC02", "ip": "192.168.10.14", "mac": "08:00:27:f0:45:16", "building": "C", "room": "C14", "version": "1.0.0", "build": "20261122", "auto_update": True},
     {"id": "3", "hostname": "C14-PC03", "ip": "192.168.10.15", "mac": "f8:09:d2:06:5e:06", "building": "C", "room": "C14", "version": "0.9.8", "build": "20261015", "auto_update": False},

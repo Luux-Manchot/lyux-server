@@ -107,22 +107,19 @@ export default function Paquets({ notify }) {
         </div>
       )}
 
-      <RegistrySummary
-        serverVersion={serverInfo.version}
-        publishedCount={published.length}
-        signedCount={releases.filter((release) => release.signature === 'Vérifiée').length}
-        draftCount={releases.filter((release) => release.state === 'draft').length}
-      />
+      {null}
 
-      <Tabs
-        tabs={[
-          { id: 'registre', label: 'Registre des versions', icon: 'boxes', count: releases.length },
-          { id: 'manifeste', label: 'Manifeste signé', icon: 'shield' },
-          { id: 'politique', label: 'Politique de mise à jour', icon: 'settings' },
-        ]}
-        active={tab}
-        onChange={setTab}
-      />
+        <Tabs
+          tabs={[
+            { id: 'composants', label: 'Composants', icon: 'layers' },
+            { id: 'registre', label: 'Registre LyuX', icon: 'boxes', count: releases.length },
+            { id: 'manifeste', label: 'Manifeste signé', icon: 'shield' },
+            { id: 'politique', label: 'Politique', icon: 'settings' },
+            { id: 'fleet', label: 'Fleet (bientôt)', icon: 'monitor' },
+          ]}
+          active={tab}
+          onChange={setTab}
+        />
 
       {tab === 'registre' && (
         <div className="paquets-split">
