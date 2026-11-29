@@ -8,7 +8,7 @@ import Dashboard from './pages/Dashboard/index.jsx'
 import Parc from './pages/Parc/index.jsx'
 import ParcBatiment from './pages/ParcBatiment/index.jsx'
 import ParcSalle from './pages/ParcSalle/index.jsx'
-import Pilotage from './pages/Pilotage/index.jsx'
+
 import Paquets from './pages/Paquets/index.jsx'
 import Utilisateurs from './pages/Utilisateurs/index.jsx'
 import Classes from './pages/Classes/index.jsx'
@@ -31,7 +31,7 @@ const NAV_GROUPS = [
     label: 'Parc & Postes',
     items: [
       { id: 'parc', label: 'Bâtiments & salles', icon: 'building', perm: 'parc.view' },
-      { id: 'pilotage', label: 'Postes & Mises à jour', icon: 'monitor', perm: 'parc.view' },
+
     ],
   },
   {
@@ -39,7 +39,7 @@ const NAV_GROUPS = [
     items: [
       { id: 'profils', label: 'Profils & Personnalisation', icon: 'sliders', perm: 'profiles.view' },
       { id: 'logiciels', label: 'Logiciels', icon: 'cube', perm: 'apps.view' },
-      { id: 'paquets', label: 'Versions OS & Dépôt', icon: 'package', perm: 'releases.view' },
+      { id: 'paquets', label: 'Version', icon: 'package', perm: 'releases.view' },
     ],
   },
   {
@@ -77,7 +77,7 @@ const normalize = (value) => value
 const PAGES = {
   dashboard: Dashboard,
   parc: Parc,
-  pilotage: Pilotage,
+
   paquets: Paquets,
   utilisateurs: Utilisateurs,
   classes: Classes,
@@ -591,7 +591,7 @@ export default function App() {
                   <button
                     type="button"
                     className="notifications-footer"
-                    onClick={() => { navigate('pilotage'); setNotificationsOpen(false) }}
+                     onClick={() => { navigate('paquets'); setNotificationsOpen(false) }}
                   >
                     Voir le journal d'activité
                   </button>
@@ -640,77 +640,75 @@ export default function App() {
                             )}
                           </div>
 
-{item.expandable && expanded && (
-                              <ul className="menu-children" id="menu-buildings">
-                                {buildingsEditMode
-                                  ? buildingOrder.map((buildingId, index) => {
-                                      const building = buildings.find((b) => b.id === buildingId)
-                                      if (!building) return null
-                                      return (
-                                        <li
-                                          className="menu-child menu-child-edit"
-                                          key={buildingId}
-                                          draggable
-                                          onDragStart={(e) => handleDragStart(e, buildingId)}
-                                          onDragOver={handleDragOver}
-                                          onDragLeave={handleDragLeave}
-                                          onDrop={(e) => handleDrop(e, buildingId)}
-                                          onDragEnd={handleDragEnd}
+                          {item.expandable && expanded && (
+                            <ul className="menu-children" id="menu-buildings">
+                              {buildingsEditMode
+                                ? buildingOrder.map((buildingId) => {
+                                    const building = buildings.find((b) => b.id === buildingId)
+                                    if (!building) return null
+                                    return (
+                                      <li
+                                        className="menu-child menu-child-edit"
+                                        key={buildingId}
+                                        draggable
+                                        onDragStart={(e) => handleDragStart(e, buildingId)}
+                                        onDragOver={handleDragOver}
+                                        onDragLeave={handleDragLeave}
+                                        onDrop={(e) => handleDrop(e, buildingId)}
+                                        onDragEnd={handleDragEnd}
+                                      >
+                                        <span className="drag-handle"><Icon name="grip" size={11} /></span>
+                                        <span className="menu-child-label">{building.name}</span>
+                                      </li>
+                                    )
+                                  })
+                                : item.children.map((child) => {
+                                    const childActive = child.id === 'parc'
+                                      ? activePage === 'parc' && !activeBuilding
+                                      : Boolean(activeBuilding) && buildingSlug(activeBuilding) === child.id
+                                    return (
+                                      <li className={`menu-child ${childActive ? 'active' : ''}`} key={child.id}>
+                                        <a
+                                          href={child.path}
+                                          aria-current={childActive ? 'page' : undefined}
+                                          onClick={(event) => {
+                                            event.preventDefault()
+                                            if (child.id === 'parc') {
+                                              navigate('parc')
+                                            } else {
+                                              const building = buildings.find((entry) => buildingSlug(entry) === child.id)
+                                              if (building) navigateBuilding(building)
+                                            }
+                                          }}
                                         >
-                                          <span className="drag-handle">
-                                            <Icon name="grip" size={11} />
-                                          </span>
-                                          <span className="menu-child-label">{building.name}</span>
-                                        </li>
-                                      )
-                                    })
-                                  : item.children.map((child) => {
-                                      const childActive = child.id === 'parc'
-                                        ? activePage === 'parc' && !activeBuilding
-                                        : Boolean(activeBuilding) && buildingSlug(activeBuilding) === child.id
-                                      return (
-                                        <li className={`menu-child ${childActive ? 'active' : ''}`} key={child.id}>
-                                          <a
-                                            href={child.path}
-                                            aria-current={childActive ? 'page' : undefined}
-                                            onClick={(event) => {
-                                              event.preventDefault()
-                                              if (child.id === 'parc') {
-                                                navigate('parc')
-                                              } else {
-                                                const building = buildings.find((entry) => buildingSlug(entry) === child.id)
-                                                if (building) navigateBuilding(building)
-                                              }
-                                            }}
-                                          >
-                                            <Icon name={child.id === 'parc' ? 'monitor' : 'building'} size={11} />
-                                            <span>{child.label}</span>
-                                          </a>
-                                        </li>
-                                      )
-                                    })}
-                                {buildingsEditMode ? (
+                                          <Icon name={child.id === 'parc' ? 'monitor' : 'building'} size={11} />
+                                          <span>{child.label}</span>
+                                        </a>
+                                      </li>
+                                    )
+                                  })}
+                              {buildingsEditMode ? (
+                                <li className="menu-child menu-child-action">
+                                  <button type="button" onClick={saveBuildingOrder} style={{ color: 'var(--success)' }}>
+                                    <Icon name="check" size={11} /> Enregistrer l'ordre
+                                  </button>
+                                </li>
+                              ) : (
+                                <>
                                   <li className="menu-child menu-child-action">
-                                    <button type="button" onClick={saveBuildingOrder} style={{ color: 'var(--success)' }}>
-                                      <Icon name="check" size={11} /> Enregistrer l'ordre
+                                    <button type="button" onClick={() => { navigate('parc'); openBuildingModal() }}>
+                                      <Icon name="plus" size={11} /> Ajouter un bâtiment
                                     </button>
                                   </li>
-                                ) : (
-                                  <>
-                                    <li className="menu-child menu-child-action">
-                                      <button type="button" onClick={() => { navigate('parc'); openBuildingModal() }}>
-                                        <Icon name="plus" size={11} /> Ajouter un bâtiment
-                                      </button>
-                                    </li>
-                                    <li className="menu-child menu-child-action">
-                                      <button type="button" onClick={() => setBuildingsEditMode(true)} style={{ color: 'var(--brand)' }}>
-                                        <Icon name="pencil" size={11} /> Modifier l'ordre
-                                      </button>
-                                    </li>
-                                  </>
-                                )}
-                              </ul>
-                            )}
+                                  <li className="menu-child menu-child-action">
+                                    <button type="button" onClick={() => setBuildingsEditMode(true)} style={{ color: 'var(--brand)' }}>
+                                      <Icon name="pencil" size={11} /> Modifier l'ordre
+                                    </button>
+                                  </li>
+                                </>
+                              )}
+                            </ul>
+                          )}
                         </div>
                       )
                     })}

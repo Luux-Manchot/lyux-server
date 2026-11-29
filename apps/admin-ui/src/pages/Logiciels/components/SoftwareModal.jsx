@@ -57,7 +57,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
   const submit = () => {
     if (tab === 'store') {
       if (!selectedStoreApp) {
-        notify('Sélectionnez d\'abord une application dans le Store.', 'warning')
+        notify('Sélectionnez d’abord une application dans le Store.', 'warning')
         return
       }
       onAdd({
@@ -71,6 +71,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         icon: selectedStoreApp.icon || '📦',
         link: selectedStoreApp.link || '',
         target: 'Tous les postes',
+        allowedRoles: ['admin'],
         launchArgs: '',
       })
       close()
@@ -78,7 +79,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
     }
 
     if (!form.name.trim()) {
-      notify('Le nom de l\'application est obligatoire.', 'warning')
+      notify('Le nom de l’application est obligatoire.', 'warning')
       return
     }
     onAdd({
@@ -88,6 +89,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
       format: form.source === 'Flathub' ? 'Flatpak' : 'Paquet .deb',
       link: form.link.trim(),
       target: form.target.trim() || 'Tous les postes',
+      allowedRoles: ['admin'],
       version: form.version.trim() || 'latest',
       launchArgs: form.launchArgs.trim(),
     })
@@ -200,7 +202,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         </div>
       ) : (
         <div className="form-stack">
-          <FormField label="Nom de l'application">
+          <FormField label="Nom de l’application">
             <input value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="Ex. Inkscape" />
           </FormField>
           <FormField label="Identifiant paquet (.deb ou Flatpak ID)" hint="Ex. inkscape ou org.inkscape.Inkscape">

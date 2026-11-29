@@ -13,6 +13,22 @@ export default function Pilotage({ notify, navigate }) {
   const [serverSettings, setServerSettings] = useState(null)
   const [search, setSearch] = useState('')
   const [autoUpdate, setAutoUpdate] = useState(true)
+  const [targetVersion, setTargetVersion] = useState('1.0.0')
+
+  useEffect(() => {
+    api.getUpdatesPolicy()
+      .then((res) => {
+        const v = res?.policy?.lyux?.latest_version || res?.policy?.lyux?.selected_version
+        if (v) setTargetVersion(v)
+      })
+      .catch(() => {})
+    api.checkUpdatesPolicyLatest()
+      .then((res) => {
+        const v = res?.policy?.lyux?.latest_version || res?.policy?.lyux?.selected_version
+        if (v) setTargetVersion(v)
+      })
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     api.getInventory()
@@ -86,23 +102,16 @@ export default function Pilotage({ notify, navigate }) {
           syncRate={syncRate}
           upToDate={upToDate}
           totalMachines={machines.length}
-          targetVersion={serverSettings?.lyux_version || '1.0.0'}
+           targetVersion={targetVersion}
           aptCache={serverSettings?.apt_cache_enabled ?? true}
         />
       </div>
 
-      <VersionDistribution machines={machines} targetVersion={serverSettings?.lyux_version || '1.0.0'} />
+      {null}
 
-      <FleetTable
-        notify={notify}
-        search={search}
-        onSearch={setSearch}
-        autoUpdate={autoUpdate}
-        onAutoUpdateChange={handleToggleAutoUpdate}
-        rows={filtered}
-      />
+      {null}
 
-      <DeploymentHistory />
+      {null}
     </>
   )
 }

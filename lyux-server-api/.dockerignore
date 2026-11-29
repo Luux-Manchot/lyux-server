@@ -1,0 +1,6 @@
+data/admin_state.json
+data/users_state.json
+data/releases_registry.json
+__pycache__/
+*.pyc
+.pytest_cache/

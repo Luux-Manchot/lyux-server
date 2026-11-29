@@ -1,145 +1,89 @@
-/* Page « Logiciels » — liste de noms sélectionnables et fiche de droite. */
+/* Page « Logiciels » — split-view 2 panneaux plein hauteur. */
 
 .software-split {
   display: grid;
-  grid-template-columns: minmax(290px, 370px) minmax(0, 1fr);
+  grid-template-columns: 360px 1fr;
   gap: 16px;
-  align-items: stretch;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
-}
-
-.software-split > .card {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  margin-bottom: 0;
-  overflow: hidden;
-}
-
-.software-split > .card > .card-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.software-split > .card:first-child > .card-body {
-  overflow: hidden;
-}
-
-.software-split > .card:last-child > .card-body {
-  overflow-y: auto;
-}
-
-.toolbar-wrap {
-  flex: 0 0 auto;
-  margin: -12px -16px 8px;
 }
 
 .software-list {
-  display: grid;
-  flex: 1;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 2px;
-  align-content: start;
+  padding-right: 4px;
+}
+
+.software-split .card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
 }
 
 .software-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 8px;
+  gap: 14px;
+  padding: 10px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text);
-  text-align: left;
+  font-size: 14px;
   cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
 }
-
-.software-item:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-3);
-}
-
+.software-item:hover { background: var(--surface-3); border-color: var(--border-strong); }
+.software-item:focus-visible { outline: 1px solid var(--brand); }
 .software-item.selected {
   border-color: var(--brand);
   background: var(--brand-soft);
+  color: var(--brand);
 }
 
 .software-item-icon {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
   display: inline-grid;
   place-items: center;
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--surface-3);
-}
-
-.software-item-icon img {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
-  object-fit: contain;
-}
-
-.software-item-icon span {
-  font-size: 18px;
+  font-size: 24px;
   line-height: 1;
 }
+.software-item-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
+.software-item-icon span { font-size: 24px; line-height: 40px; }
 
 .software-item-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
+  flex: 1;
   min-width: 0;
-  padding-left: 4px;
 }
-
 .software-item-meta strong {
+  display: block;
   font-size: 13px;
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
-
-.software-item-meta small {
-  font-size: 10px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.2;
-}
-
-.software-item-desc {
-  font-size: 9.5px;
-  color: var(--text-muted);
-  line-height: 1.2;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin-top: 3px;
-}
+.software-item-meta small { color: var(--text-muted); font-size: 10px; }
+.software-item-desc { display: block; color: var(--text-subtle); font-size: 9.5px; margin-top: 2px; overflow-wrap: anywhere; }
 
 /* ---------- Fiche de l'application sélectionnée ---------- */
 
 .software-info-panel {
+  position: sticky;
+  top: 12px;
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
+  min-height: 0;
 }
 
 .software-info-panel.is-empty {
@@ -165,58 +109,47 @@
 .software-info-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding-bottom: 11px;
   border-bottom: 1px solid var(--border);
 }
-
 .software-info-app-icon {
-  flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
   display: inline-grid;
   place-items: center;
-  border-radius: 8px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
   background: var(--surface-3);
-  font-size: 24px;
-  line-height: 1;
+  flex-shrink: 0;
 }
-.software-info-app-icon img {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  object-fit: contain;
-}
-
-.software-info-meta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.software-info-version-source {
+.software-info-app-icon img { width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
+.software-info-app-icon span { font-size: 24px; line-height: 40px; }
+.software-info-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.software-info-name-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
+  gap: 8px;
   flex-wrap: wrap;
 }
-.software-info-version-source .version { color: var(--text); }
-.software-info-version-source .sep { color: var(--text-muted); }
-.software-info-version-source .source { color: var(--text-muted); font-weight: 500; }
-.software-info-version-source .muted { color: var(--text-muted); font-weight: 400; }
-
-.software-info-id {
-  font-size: 10px;
-  color: var(--text-muted);
-  font-family: var(--font-mono, monospace);
+.software-info-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
-
-.software-info-head .badge { white-space: nowrap; }
+.software-info-id { color: var(--text-muted); font-size: 11px; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; overflow-wrap: anywhere; }
+.software-info-provenance {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+.software-info-provenance .source { font-weight: 600; color: var(--text); }
+.software-info-provenance .sep { opacity: .6; }
+.software-info-provenance .format { font-size: 10px; }
+.software-info-head .badge { white-space: nowrap; flex-shrink: 0; }
 
 .software-info-description {
   margin: 11px 0 14px;
@@ -259,22 +192,7 @@
   border-top: 1px solid var(--border);
 }
 
-.software-link,
-.software-args {
-  display: block;
-  max-width: 190px;
-  overflow-wrap: anywhere;
-  font-size: 10px;
-  text-align: right;
-}
-.software-link { color: var(--brand); }
-.software-args { color: var(--text); }
-
 @media (max-width: 900px) {
-  .software-split {
-    grid-template-columns: 1fr;
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr);
-    height: 100%;
-    min-height: 0;
-  }
+  .software-split { grid-template-columns: 1fr; }
+  .software-info-panel { position: static; }
 }

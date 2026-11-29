@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Button, PageActions } from '../../components.jsx'
+import { Button } from '../../components.jsx'
 import { api } from '../../api/client.js'
 import './Logiciels.css'
 import SoftwarePanel from './components/SoftwarePanel.jsx'
@@ -82,7 +82,7 @@ export default function Logiciels({ notify }) {
       setFocusId(created.id)
       notify(`${values.name} ajouté au catalogue serveur.`, 'success')
     } catch (err) {
-      notify(err.message || 'Erreur lors de l\'ajout du logiciel.', 'danger')
+      notify(err.message || 'Erreur lors de l’ajout du logiciel.', 'danger')
     }
   }
 

@@ -14,8 +14,8 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
     return (
       <div className="software-info-panel is-empty">
         <span className="software-info-empty-icon"><Icon name="package" size={22} /></span>
-        <strong>Aucun logiciel sélectionné</strong>
-        <p>Choisissez un logiciel dans la liste pour afficher sa fiche.</p>
+        <strong>Aucune application sélectionnée</strong>
+        <p>Choisissez une application dans la liste pour afficher sa fiche.</p>
       </div>
     )
   }
@@ -37,28 +37,27 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
       <div className="software-info-head">
         {app.icon && (
           <span className="software-info-app-icon">
-            {app.icon.startsWith('http') ? (
-              <img src={app.icon} alt="" />
-            ) : (
-              <span>{app.icon}</span>
-            )}
+            {app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <span>{app.icon}</span>}
           </span>
         )}
         <div className="software-info-meta">
-          <div className="software-info-version-source">
-            {app.version && app.version !== '—' && <span className="version">{app.version}</span>}
-            {(app.version && app.version !== '—' && app.source) && <span className="sep">•</span>}
-            {app.source && app.source !== '—' && <span className="source">{app.source}</span>}
-            {!app.version && !app.source && <span className="muted">Version / source inconnue</span>}
+          <div className="software-info-name-row">
+            <strong className="software-info-name">{app.name}</strong>
+            <Badge tone={status.tone} dot>{status.label}</Badge>
           </div>
-          <div className="software-info-id">{app.id} · {app.format || 'Paquet .deb'}</div>
+          <div className="software-info-id">{app.id}</div>
+          <div className="software-info-provenance">
+            {app.source && app.source !== '—' && <span className="source">{app.source}</span>}
+            {(app.source && app.source !== '—' && app.format) && <span className="sep">·</span>}
+            {app.format && app.format !== '—' && <span className="format">{app.format}</span>}
+            {!app.source && !app.format && <span className="muted">Provenance inconnue</span>}
+          </div>
         </div>
-        <Badge tone={status.tone} dot>{status.label}</Badge>
       </div>
 
       {app.description && <p className="software-info-description">{app.description}</p>}
 
-      <h4 className="software-info-heading">Fiche technique & déploiement</h4>
+      <h4 className="software-info-heading">Fiche technique</h4>
       <div className="stacked">
         <KeyValue label="Catégorie" value={app.category || '—'} />
         <KeyValue label="Version" value={app.version || '—'} mono />
