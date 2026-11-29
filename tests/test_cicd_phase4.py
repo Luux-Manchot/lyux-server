@@ -13,6 +13,7 @@ OS_BUILDER_ROOT = os.path.abspath(os.path.join(REPO_ROOT, "..", "os-builder"))
 
 CONTAINERS_WF = os.path.join(REPO_ROOT, ".github", "workflows", "release-containers.yml")
 DEB_WF = os.path.join(REPO_ROOT, ".github", "workflows", "release-deb.yml")
+ISO_WF = os.path.join(REPO_ROOT, ".github", "workflows", "release-iso.yml")
 GHCR_COMPOSE = os.path.join(REPO_ROOT, "lyux-server-infra", "docker-compose.ghcr.yml")
 UPDATE_SCRIPT = os.path.join(REPO_ROOT, "lyux-server-infra", "scripts", "lyux-update.sh")
 ENV_EXAMPLE = os.path.join(REPO_ROOT, "lyux-server-infra", ".env.example")
@@ -296,3 +297,93 @@ class TestBuildIsoScript:
         """Les fichiers data JSON de dev ne doivent pas être embarqués."""
         assert "admin_state.json" in self.content  # doit être dans une commande rm -f
         assert "users_state.json" in self.content
+
+
+# ==============================================================================
+# Workflow ISO — release-iso.yml
+# ==============================================================================
+
+class TestIsoWorkflow:
+    def setup_method(self):
+        with open(ISO_WF, "r", encoding="utf-8") as f:
+            self.content = f.read()
+            self.data = yaml.safe_load(self.content)
+
+    def test_fichier_existe(self):
+        assert os.path.isfile(ISO_WF), "release-iso.yml introuvable"
+
+    def test_trigger_sur_tag_v_star(self):
+        """Le workflow doit se déclencher sur push de tags v*."""
+        assert "- 'v*'" in self.content or '- "v*"' in self.content or "- v*" in self.content
+
+    def test_trigger_workflow_dispatch(self):
+        """Le workflow doit accepter un déclenchement manuel."""
+        assert "workflow_dispatch" in self.content
+
+    def test_checkout_lyux_server(self):
+        """Le workflow doit checkout le repo lyux-server dans un sous-dossier."""
+        assert "path: lyux-server" in self.content
+
+    def test_checkout_os_builder(self):
+        """Le workflow doit checkout lyux-os-builder pour accéder au build script."""
+        assert "Luux-Manchot/lyux-os-builder" in self.content
+        assert "path: os-builder" in self.content
+
+    def test_xorriso_installe(self):
+        """Le workflow doit installer xorriso pour construire l'ISO."""
+        assert "xorriso" in self.content
+
+    def test_cache_debian_iso(self):
+        """Le workflow doit mettre en cache l'ISO Debian pour éviter de la re-télécharger."""
+        assert "actions/cache" in self.content
+        assert "debian" in self.content.lower()
+
+    def test_iso_renomme_avec_version(self):
+        """L'ISO générée doit être renommée avec le numéro de version."""
+        assert "lyux-server-appliance-v" in self.content
+
+    def test_releases_json_genere(self):
+        """Le workflow doit générer un fichier releases.json."""
+        assert "releases.json" in self.content
+
+    def test_releases_json_contient_iso_url(self):
+        """Le releases.json doit référencer l'URL de téléchargement de l'ISO."""
+        assert '"iso"' in self.content or "'iso'" in self.content
+        assert "url" in self.content
+
+    def test_releases_json_contient_deb_url(self):
+        """Le releases.json doit référencer l'URL du .deb."""
+        assert '"deb"' in self.content or "'deb'" in self.content
+
+    def test_releases_json_contient_containers(self):
+        """Le releases.json doit lister les images Docker."""
+        assert "containers" in self.content
+        assert "ghcr.io/luux-manchot" in self.content
+
+    def test_canal_beta_stable_detecte(self):
+        """Le canal (beta/stable) doit être déduit du tag."""
+        assert "beta" in self.content
+        assert "stable" in self.content
+
+    def test_prerelease_flag(self):
+        """Les bêtas doivent être marquées prerelease dans la release GitHub."""
+        assert "prerelease" in self.content
+
+    def test_action_gh_release_v2(self):
+        """La publication doit utiliser softprops/action-gh-release@v2."""
+        assert "softprops/action-gh-release@v2" in self.content
+
+    def test_permission_contents_write(self):
+        """Le workflow doit avoir contents: write pour publier les releases."""
+        assert self.data["permissions"]["contents"] == "write"
+
+    def test_iso_et_json_attaches_release(self):
+        """L'ISO et le releases.json doivent tous les deux être attachés à la release."""
+        steps = self.data["jobs"]["build-iso"]["steps"]
+        attach_step = next(
+            (s for s in steps if "softprops" in str(s.get("uses", ""))), None
+        )
+        assert attach_step is not None, "Étape de publication introuvable"
+        files = str(attach_step.get("with", {}).get("files", ""))
+        assert "releases.json" in files
+        assert "lyux-server-appliance" in files
