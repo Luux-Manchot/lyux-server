@@ -244,13 +244,40 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
     >
       <div className="store-modal-body" style={{ display: 'flex', height: '520px', overflow: 'hidden' }}>
         <aside className="store-sidebar">
+          <div style={{ padding: '12px', borderBottom: '1px solid var(--border)', background: 'var(--surface-3)' }}>
+            <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+              <input
+                style={{ flex: 1, padding: '6px 10px', border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-sm)', background: 'var(--surface)', color: 'var(--text)', fontSize: '12px' }}
+                value={storeQuery}
+                onChange={(e) => setStoreQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && runSearch(storeQuery, storeSource)}
+                placeholder="Rechercher…"
+              />
+              <button type="button" onClick={() => runSearch(storeQuery, storeSource)} style={{ padding: '6px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: 'var(--surface-2)', color: 'var(--text)', cursor: 'pointer', fontSize: '11px' }}>
+                {loadingStore ? '…' : '🔍'}
+              </button>
+            </div>
+            <Select
+              value={storeSource}
+              onChange={(val) => {
+                setStoreSource(val)
+                runSearch(storeQuery, val)
+              }}
+              options={[
+                { value: 'all', label: 'Flathub + APT' },
+                { value: 'flathub', label: 'Flathub' },
+                { value: 'apt', label: 'Debian APT' },
+              ]}
+              style={{ width: '100%', fontSize: '11px' }}
+            />
+          </div>
           <div className="store-nav-item" onClick={() => setTab('store')} className={tab === 'store' ? 'active' : ''}>
             <Icon name="search" size={14} style={{ marginRight: '8px', opacity: tab === 'store' ? 1 : 0.6 }} />
-            Explorer le Store (Flathub & APT)
+            Explorer
           </div>
           <div className="store-nav-item" onClick={() => setTab('school')} className={tab === 'school' ? 'active' : ''}>
             <Icon name="graduation" size={14} style={{ marginRight: '8px', opacity: tab === 'school' ? 1 : 0.6 }} />
-            Logiciels scolaires
+            Scolaire
           </div>
           <div style={{ marginTop: 'auto', padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
             <div className="store-nav-item" onClick={() => setTab('manual')} className={tab === 'manual' ? 'active' : ''}>
@@ -263,31 +290,6 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         <div className="store-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', minWidth: 0 }}>
           {tab === 'store' ? (
             <div className="form-stack">
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '14px' }}>
-                <input
-                  style={{ flex: 1 }}
-                  value={storeQuery}
-                  onChange={(e) => setStoreQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && runSearch(storeQuery, storeSource)}
-                  placeholder="Rechercher une application…"
-                />
-                <Select
-                  value={storeSource}
-                  onChange={(val) => {
-                    setStoreSource(val)
-                    runSearch(storeQuery, val)
-                  }}
-                  options={[
-                    { value: 'all', label: 'Flathub + APT' },
-                    { value: 'flathub', label: 'Flathub' },
-                    { value: 'apt', label: 'Debian APT' },
-                  ]}
-                />
-                <Button icon="search" onClick={() => runSearch(storeQuery, storeSource)}>
-                  {loadingStore ? 'Recherche…' : 'Rechercher'}
-                </Button>
-              </div>
-
               <div
                 style={{
                   display: 'grid',
@@ -426,7 +428,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         </div>
       </div>
 
-      <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', padding: '10px 16px', borderTop: '1px solid var(--border)', background: 'var(--surface-2)' }}>
+      <div className="store-modal-footer">
         <Button onClick={close}>Annuler</Button>
         {tab === 'store' && selectedStoreApp && (
           <Button variant="primary" icon="download" onClick={submit}>
