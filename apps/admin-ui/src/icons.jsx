@@ -64,6 +64,16 @@ const ICON_CLASSES = {
   database: 'database',
   circle: 'circle',
   grip: 'grip-lines',
+  chartLine: 'chart-line',
+  video: 'video',
+  code: 'code',
+  firefox: 'firefox',
+  fileWord: 'file-word',
+  pencilRuler: 'pencil-ruler',
+  image: 'image',
+  playCircle: 'play-circle',
+  calculator: 'calculator',
+  cat: 'cat',
 }
 
 export function Icon({ name, size = 16, className = '', ...rest }) {

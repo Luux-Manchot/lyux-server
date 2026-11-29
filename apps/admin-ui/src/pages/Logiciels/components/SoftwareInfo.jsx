@@ -71,7 +71,7 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
       <div className="software-info-head">
         {app.icon && (
           <span className="software-info-app-icon">
-            {app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <span>{app.icon}</span>}
+            {app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <Icon name={app.icon} size={24} />}
           </span>
         )}
         <div className="software-info-meta">
