@@ -378,4 +378,5 @@ def build_user_rbac_view(
         "classe": user.get("classe", "—"),
         "groups": user.get("groups", []),
         "status": user.get("status", "active"),
+        "is_supreme": bool(user.get("is_supreme", False)),
     }
