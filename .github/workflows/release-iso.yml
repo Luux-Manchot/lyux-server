@@ -30,6 +30,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Luux-Manchot/lyux-os-builder
+          ref: dev
           path: os-builder
 
       - name: Determine version & prerelease flag
