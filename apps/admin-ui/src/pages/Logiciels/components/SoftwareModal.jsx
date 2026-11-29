@@ -239,7 +239,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
       open={open}
       title="Store"
       onClose={close}
-      width="900px"
+      width="1200px"
       style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}
     >
       <div className="store-modal-body" style={{ display: 'flex', height: '520px', overflow: 'hidden' }}>
@@ -253,9 +253,6 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                 onKeyDown={(e) => e.key === 'Enter' && runSearch(storeQuery, storeSource)}
                 placeholder="Rechercher…"
               />
-              <button type="button" onClick={() => runSearch(storeQuery, storeSource)} style={{ padding: '6px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: 'var(--surface-2)', color: 'var(--text)', cursor: 'pointer', fontSize: '11px' }}>
-                {loadingStore ? '…' : '🔍'}
-              </button>
             </div>
             <Select
               value={storeSource}
@@ -287,7 +284,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
           </div>
         </aside>
 
-        <div className="store-content" style={{ flex: 1, overflowY: 'auto', padding: '16px', minWidth: 0 }}>
+        <div className="store-content" style={{ flex: 1, overflowY: 'auto', padding: '10px', minWidth: 0 }}>
           {tab === 'store' ? (
             <div className="form-stack">
               <div
