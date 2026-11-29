@@ -19,6 +19,7 @@ import Integrations from './pages/Integrations/index.jsx'
 import Reglages from './pages/Reglages/index.jsx'
 import Setup from './pages/Setup/index.jsx'
 import Login from './pages/Login/index.jsx'
+import Onboarding from './pages/Onboarding/index.jsx'
 import { api, getToken, setToken } from './api/client.js'
 
 // Navigation restructurée : séparation claire entre Parc, Applications/Système et Utilisateurs.
@@ -91,7 +92,8 @@ const PAGES = {
 
 export default function App() {
   const [user, setUser] = useState(null)
-  const [authChecking, setAuthChecking] = useState(() => Boolean(getToken()))
+  const [authChecking, setAuthChecking] = useState(true)
+  const [bootstrap, setBootstrap] = useState(null)
   const [setupStatus, setSetupStatus] = useState(null)
   // La liste des bâtiments et salles vit ici : la sidebar, le tableau de bord,
   // la page Parc et les sous-pages lisent la même source réelle de l'API.
@@ -329,15 +331,18 @@ export default function App() {
     }
     window.addEventListener('lyux:unauthorized', onUnauthorized)
     const token = getToken()
-    if (!token) {
-      setAuthChecking(false)
-      return () => window.removeEventListener('lyux:unauthorized', onUnauthorized)
-    }
-    api.me()
-      .then((me) => setUser(me))
-      .catch(() => {
-        setToken('')
-        setUser(null)
+    const bootstrapReq = api.bootstrapStatus().catch(() => null)
+    const meReq = token
+      ? api.me().catch(() => {
+          setToken('')
+          return null
+        })
+      : Promise.resolve(null)
+
+    Promise.all([bootstrapReq, meReq])
+      .then(([bs, me]) => {
+        if (bs) setBootstrap(bs)
+        setUser(me)
       })
       .finally(() => setAuthChecking(false))
     return () => window.removeEventListener('lyux:unauthorized', onUnauthorized)
@@ -434,6 +439,24 @@ export default function App() {
       <div className="login-shell">
         <div className="card" style={{ padding: 24 }}>Vérification de la session…</div>
       </div>
+    )
+  }
+
+  if (bootstrap && (!bootstrap.has_supreme_admin || !bootstrap.configured)) {
+    return (
+      <Onboarding
+        bootstrap={bootstrap}
+        currentUser={user}
+        onAuthenticated={(loggedUser) => {
+          setUser(loggedUser)
+          setBootstrap((prev) => (prev ? { ...prev, has_supreme_admin: true } : prev))
+        }}
+        onCompleted={(savedSetup) => {
+          setSetupStatus(savedSetup)
+          setBootstrap((prev) => (prev ? { ...prev, has_supreme_admin: true, configured: true } : prev))
+          refreshServerData()
+        }}
+      />
     )
   }
 

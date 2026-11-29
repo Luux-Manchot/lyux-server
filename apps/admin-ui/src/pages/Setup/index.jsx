@@ -26,18 +26,18 @@ export default function Setup({ notify, onSetupSaved }) {
 
   const [form, setForm] = useState({
     configured: false,
-    school_name: 'Lycée Opération Manchot',
+    school_name: '',
     uai_code: '',
     academy: '',
     school_year: '2026 – 2027',
     domain: 'lyux.lan',
-    admin_email: 'administration@lyux.lan',
+    admin_email: '',
     timezone: 'Europe/Paris',
     network: {
-      server_ip: '192.168.10.1',
+      server_ip: '',
       subnet: '192.168.10.0/24',
-      gateway: '192.168.10.254',
-      dns: '192.168.10.1',
+      gateway: '',
+      dns: '',
     },
     modules: {
       samba_ad: true,
@@ -52,21 +52,13 @@ export default function Setup({ notify, onSetupSaved }) {
     update_window: '22:00 – 05:00',
   })
 
-  const [buildings, setBuildings] = useState([
-    { id: 'BAT-A', name: 'Bâtiment A', description: 'Administration et accueil' },
-    { id: 'BAT-B', name: 'Bâtiment B', description: 'Enseignement général' },
-    { id: 'BAT-C', name: 'Bâtiment C', description: 'Pôle Sciences et NSI' },
-  ])
-  const [rooms, setRooms] = useState([
-    { id: 'C14', building_id: 'BAT-C', profile: 'nsi', capacity: 24, teacher: '' },
-    { id: 'B204', building_id: 'BAT-B', profile: 'standard', capacity: 24, teacher: '' },
-    { id: 'S102', building_id: 'BAT-C', profile: 'sciences', capacity: 24, teacher: '' },
-  ])
+  const [buildings, setBuildings] = useState([])
+  const [rooms, setRooms] = useState([])
   const [applyTopology, setApplyTopology] = useState(false)
 
   const [newBldName, setNewBldName] = useState('')
   const [newRoomId, setNewRoomId] = useState('')
-  const [newRoomBld, setNewRoomBld] = useState('BAT-C')
+  const [newRoomBld, setNewRoomBld] = useState('')
   const [newRoomProfile, setNewRoomProfile] = useState('standard')
   const [newRoomCapacity, setNewRoomCapacity] = useState(24)
 

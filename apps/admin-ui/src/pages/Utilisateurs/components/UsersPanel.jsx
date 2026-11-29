@@ -381,6 +381,7 @@ export default function UsersPanel({
     ? (sessions.session_sync?.[selected.username] || null)
     : null
   const isDisabled = selected?.status === 'disabled'
+  const isSupreme = Boolean(selected?.is_supreme)
 
   return (
     <>
@@ -447,9 +448,12 @@ export default function UsersPanel({
                     <small className="mono">{selected.username}</small>
                   </div>
                 </div>
-                <Badge tone={isDisabled ? 'neutral' : 'success'} dot>
-                  {isDisabled ? 'Désactivé' : 'Actif'}
-                </Badge>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  {isSupreme && <Badge tone="brand">Administrateur Suprême</Badge>}
+                  <Badge tone={isDisabled ? 'neutral' : 'success'} dot>
+                    {isDisabled ? 'Désactivé' : 'Actif'}
+                  </Badge>
+                </div>
               </div>
 
               <section className="detail-section">
@@ -487,7 +491,7 @@ export default function UsersPanel({
                   options={roleOptions}
                   selectedRoles={rolesOf(selected)}
                   labelFor={roleLabel}
-                  disabled={!canManage}
+                  disabled={!canManage || isSupreme}
                   onChange={toggleRole}
                 />
                 <InfoRow
@@ -572,20 +576,22 @@ export default function UsersPanel({
                   Suppression du compte
                 </h5>
                 <p className="detail-section-note">
-                  La suppression est définitive : comptes, groupes et affectations de <strong>{selected.username}</strong> sont retirés.
+                  {isSupreme
+                    ? 'Ce compte est le compte Administrateur Suprême fondateur : il est protégé et ne peut être ni supprimé, ni désactivé, ni rétrogradé.'
+                    : <>La suppression est définitive : comptes, groupes et affectations de <strong>{selected.username}</strong> sont retirés.</>}
                 </p>
                 <div className="detail-actions">
                   <Button
                     variant="danger"
                     icon="trash"
-                    disabled={!canManage || saving}
+                    disabled={!canManage || saving || isSupreme}
                     onClick={openDeleteModal}
                   >
                     Supprimer le compte
                   </Button>
                   <Button
                     icon="power"
-                    disabled={!canManage || saving}
+                    disabled={!canManage || saving || isSupreme}
                     onClick={openDisableModal}
                   >
                     {isDisabled ? 'Réactiver le compte' : 'Désactiver le compte'}
