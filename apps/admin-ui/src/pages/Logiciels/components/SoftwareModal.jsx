@@ -38,6 +38,7 @@ const SCHOOL_APPS = [
     category: 'Programmation',
     description: 'Environnement Python dédié à l’apprentissage du code.',
     icon: '🐍',
+    iconUrl: 'https://thonny.org/img/thonny-logo.svg',
   },
   {
     name: 'Firefox',
@@ -48,6 +49,7 @@ const SCHOOL_APPS = [
     category: 'Internet',
     description: 'Navigateur web ESR pour les établissements scolaires.',
     icon: '🦊',
+    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Firefox_logo%2C_2019.svg/128px-Firefox_logo%2C_2019.svg.png',
   },
   {
     name: 'LibreOffice',
@@ -58,6 +60,7 @@ const SCHOOL_APPS = [
     category: 'Bureautique',
     description: 'Suite bureautique complète (Writer, Calc, Impress…).',
     icon: '📄',
+    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/43/LibreOffice_7.0_icon.svg/128px-LibreOffice_7.0_icon.svg.png',
   },
   {
     name: 'Inkscape',
@@ -68,6 +71,7 @@ const SCHOOL_APPS = [
     category: 'Graphisme',
     description: 'Éditeur de graphisme vectoriel SVG.',
     icon: '🎨',
+    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/bd/Inkscape_logo_%28wordmark%29.svg/128px-Inkscape_logo_%28wordmark%29.svg.png',
   },
   {
     name: 'GIMP',
@@ -78,6 +82,7 @@ const SCHOOL_APPS = [
     category: 'Graphisme',
     description: 'Traitement d’images et retouche photo.',
     icon: '🖼️',
+    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Gimp_icon.svg/128px-Gimp_icon.svg.png',
   },
   {
     name: 'VLC',
@@ -88,6 +93,7 @@ const SCHOOL_APPS = [
     category: 'Multimédia',
     description: 'Lecteur multimédia polyvalent.',
     icon: '🎬',
+    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/VLC_logo_and_wordmark.svg/128px-VLC_logo_and_wordmark.svg.png',
   },
   {
     name: 'GeoGebra',
@@ -108,6 +114,7 @@ const SCHOOL_APPS = [
     category: 'Programmation',
     description: 'Programmation visuelle par blocs pour les débutants.',
     icon: '🐱',
+    iconUrl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8d/Scratch_cat.svg/128px-Scratch_cat.svg.png',
   },
 ]
 
@@ -118,6 +125,10 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
   const [storeItems, setStoreItems] = useState([])
   const [loadingStore, setLoadingStore] = useState(false)
   const [selectedStoreApp, setSelectedStoreApp] = useState(null)
+  const [failedIconUrls, setFailedIconUrls] = useState(new Set())
+
+   const isFailed = (url) => url ? failedIconUrls.has(url) : false
+   const markFailed = (url) => setFailedIconUrls((prev) => new Set([...prev, url]))
 
   const initialForm = {
     name: '',
@@ -166,7 +177,7 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
       format: app.format,
       version: app.version,
       description: app.description,
-      icon: app.icon,
+      icon: app.iconUrl || app.icon,
       link: '',
       target: 'Tous les postes',
       allowedRoles: ['admin'],
@@ -307,8 +318,8 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                     alignItems: 'flex-start',
                   }}
                 >
-                  {item.icon ? (
-                    <img src={item.icon} alt="" style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'contain' }} />
+                  {item.icon && !isFailed(item.icon) ? (
+                    <img src={item.icon} alt="" style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'contain' }} onError={(e) => markFailed(item.icon)} />
                   ) : (
                     <span style={{ fontSize: '22px', lineHeight: '32px' }}>📦</span>
                   )}
@@ -360,7 +371,11 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ fontSize: '26px' }}>{app.icon}</span>
+                  {app.iconUrl && !isFailed(app.iconUrl) ? (
+                    <img src={app.iconUrl} alt="" style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'contain' }} onError={(e) => markFailed(app.iconUrl)} />
+                  ) : (
+                    <span style={{ fontSize: '26px' }}>{app.icon}</span>
+                  )}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <strong style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
                       {app.name}
