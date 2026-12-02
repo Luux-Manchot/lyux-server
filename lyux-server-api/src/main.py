@@ -9,17 +9,39 @@ import random
 import string
 import datetime
 from typing import Optional, List, Dict, Any
-from fastapi import FastAPI, HTTPException, Header, status, Request
+from fastapi import Depends, FastAPI, HTTPException, Header, status, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from config import settings
+from crud import (
+    create_otp,
+    create_ticket as create_db_ticket,
+    create_user as create_db_user,
+    delete_machine,
+    find_machine_by_identity,
+    get_all_users,
+    get_machine,
+    get_machines,
+    get_otp,
+    get_tickets,
+    get_user,
+    log_action,
+    update_machine,
+    update_user as update_db_user,
+    validate_otp,
+    enroll_machine,
+)
+from database import get_db
 from models import (
     OtpGenerationRequest, OtpGenerationResponse,
     MachineEnrollmentRequest, MachineEnrollmentResponse,
     TicketCreationRequest, TicketCreationResponse
 )
+from security import hash_password, verify_password
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -40,13 +62,32 @@ def is_fresh_install() -> bool:
     return os.getenv("LYUX_FRESH_INSTALL", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def machine_record_to_dict(machine) -> Dict[str, Any]:
+    return {
+        "hostname": machine.hostname,
+        "client_id": machine.client_id or "",
+        "room": machine.room_id,
+        "room_id": machine.room_id,
+        "building_id": machine.building_id,
+        "ip": machine.ip_address,
+        "ip_address": machine.ip_address,
+        "mac": machine.mac_address or "",
+        "mac_address": machine.mac_address or "",
+        "serial_number": machine.serial_number,
+        "user": machine.logged_in_user or "Session Libre",
+        "role": machine.role,
+        "profile_id": machine.profile_id,
+        "locked": machine.locked,
+        "status": machine.status,
+        "cpu_info": machine.cpu_info,
+        "ram_mb": machine.ram_mb,
+        "is_teacher_pc": machine.is_teacher_pc,
+        "enrolled_at": machine.enrolled_at.isoformat() if machine.enrolled_at else None,
+        "last_seen": machine.last_seen.isoformat() if machine.last_seen else None,
+    }
+
+
 # Base de données en mémoire
-ACTIVE_OTPS = {} if is_fresh_install() else {
-    "LYUX-DEMO-2026": {"room_id": "B204", "expires_at": "2026-12-31T23:59:59"},
-    "LYUX-S102-2026": {"room_id": "S102", "expires_at": "2026-12-31T23:59:59"}
-}
-
-
 CLASSES_CATALOG = {
     "1G1": {
         "id": "1G1",
@@ -76,7 +117,7 @@ CLASSES_CATALOG = {
         "subgroups": ["Spécialité NSI", "Spécialité Maths"],
         "teachers": ["thomas.durand"],
         "students_count": 28,
-        "samba_share": "/srv/samba/classes/TG1"
+        "samba_share": "/srv/samba/classes/TG1",
     },
     "2NDE3": {
         "id": "2NDE3",
@@ -86,8 +127,8 @@ CLASSES_CATALOG = {
         "subgroups": ["Groupe 1 (SNT)", "Groupe 2 (SNT)"],
         "teachers": ["thomas.durand", "sophie.leroy"],
         "students_count": 32,
-        "samba_share": "/srv/samba/classes/2NDE3"
-    }
+        "samba_share": "/srv/samba/classes/2NDE3",
+    },
 }
 
 class CreateClassRequest(BaseModel):
@@ -244,65 +285,7 @@ ROOM_CATALOG = {
     }
 }
 
-DEFAULT_USERS = [
-    {"username": "lyux-admin", "display_name": "Administrateur Système", "role": "admin", "classe": "IT / Maintenance", "password": "LyuxAdmin2026!", "room": "ALL", "app": "Console Système & Cockpit"},
-    {"username": "lyux.eleve", "display_name": "Élève Démo (LyuX)", "role": "eleve", "classe": "1G1 (B204)", "password": "Eleve2026!", "room": "B204", "app": "Thonny IDE Python & Kiosk"},
-    {"username": "lyux.prof", "display_name": "Professeur Démo (LyuX)", "role": "enseignant", "classe": "Maths / NSI", "password": "Prof2026!", "room": "B204", "app": "Veyon Master (Supervision)"},
-    {"username": "lucas.martin", "display_name": "Lucas Martin", "role": "eleve", "classe": "1G1 (B204)", "password": "Eleve2026!", "room": "B204", "app": "Thonny IDE Python"},
-    {"username": "emma.bernard", "display_name": "Emma Bernard", "role": "eleve", "classe": "1G1 (B204)", "password": "Eleve2026!", "room": "B204", "app": "LibreOffice Writer"},
-    {"username": "hugo.dubois", "display_name": "Hugo Dubois", "role": "eleve", "classe": "1G2 (S102)", "password": "Eleve2026!", "room": "S102", "app": "Avogadro 3D Chimie"},
-    {"username": "lea.thomas", "display_name": "Léa Thomas", "role": "eleve", "classe": "1G2 (S102)", "password": "Eleve2026!", "room": "S102", "app": "Tracker Mécanique"},
-    {"username": "thomas.durand", "display_name": "M. Durand", "role": "enseignant", "classe": "Maths / NSI", "password": "Prof2026!", "room": "B204", "app": "Veyon Master (Supervision)"},
-    {"username": "sophie.leroy", "display_name": "Mme. Leroy", "role": "enseignant", "classe": "Physique / SVT", "password": "Prof2026!", "room": "S102", "app": "Veyon Master (Supervision)"},
-    {"username": "claire.viesco", "display_name": "Claire Vie-Scolaire", "role": "viesco", "classe": "Vie Scolaire", "password": "Viesco2026!", "room": "VIESCO", "app": "Pronote & Portails"},
-    {"username": "alain.direction", "display_name": "Alain Direction", "role": "administration", "classe": "Direction", "password": "Admin2026!", "room": "ADMIN", "app": "GLPI & Supervision"},
-    {"username": "lyux-admin", "display_name": "Admin LyuX", "role": "technicien", "classe": "IT / Support", "password": "LyuxDeploy2026!", "room": "SERVEUR", "app": "Terminal & Ansible"}
-]
-
-USERS_STATE_PATH = Path(
-    os.environ.get(
-        "LYUX_USERS_STATE_PATH",
-        str(Path(__file__).resolve().parent.parent / "data" / "users_state.json"),
-    )
-)
-
-
-def load_users_state() -> List[Dict[str, Any]]:
-    if USERS_STATE_PATH.exists():
-        try:
-            data = json.loads(USERS_STATE_PATH.read_text(encoding="utf-8"))
-            if isinstance(data, list) and (data or is_fresh_install()):
-                return data
-        except (OSError, json.JSONDecodeError):
-            pass
-    if is_fresh_install():
-        return []
-    return [dict(u) for u in DEFAULT_USERS]
-
-
-def save_users_state() -> None:
-    USERS_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = USERS_STATE_PATH.with_suffix(".tmp")
-    tmp_path.write_text(json.dumps(TEST_USERS, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp_path, USERS_STATE_PATH)
-
-
-TEST_USERS = load_users_state()
-
-ENROLLED_MACHINES = {} if is_fresh_install() else {
-    "LyuX-C14-PC01": {"hostname": "LyuX-C14-PC01", "room": "C14", "building_id": "BAT-C", "ip": "192.168.10.13", "mac": "08:00:27:f0:45:15", "user": "Session Libre", "role": "eleve", "locked": False, "status": "online"},
-    "LyuX-C14-PC02": {"hostname": "LyuX-C14-PC02", "room": "C14", "building_id": "BAT-C", "ip": "192.168.10.14", "mac": "08:00:27:f0:45:16", "user": "lucas.martin", "role": "eleve", "locked": False, "status": "online"},
-    "LyuX-C12-PC01": {"hostname": "LyuX-C12-PC01", "room": "C12", "building_id": "BAT-C", "ip": "192.168.10.12", "mac": "08:00:27:f0:45:12", "user": "Session Libre", "role": "eleve", "locked": False, "status": "offline"},
-    "b204-prof": {"hostname": "b204-prof", "room": "B204", "building_id": "BAT-B", "ip": "192.168.100.20", "user": "thomas.durand", "role": "prof", "locked": False, "status": "offline"},
-    "b204-pc01": {"hostname": "b204-pc01", "room": "B204", "building_id": "BAT-B", "ip": "192.168.100.21", "user": "lucas.martin", "role": "eleve", "locked": False, "status": "offline"},
-    "s102-pc01": {"hostname": "s102-pc01", "room": "S102", "building_id": "BAT-B", "ip": "192.168.100.31", "user": "hugo.dubois", "role": "eleve", "locked": False, "status": "offline"},
-}
-
-ROOM_COUNTERS = {} if is_fresh_install() else {"B204": 3, "S102": 3, "CDI": 1, "VIESCO": 1}
-RECENT_TICKETS = [] if is_fresh_install() else [
-    {"id": "GLPI-#4012", "title": "Écran clignote salle B204 poste 02", "author": "emma.bernard", "status": "En cours", "time": "Il y a 10 min"},
-    {"id": "GLPI-#4009", "title": "Besoin de Thonny IDE mis à jour", "author": "thomas.durand", "status": "Résolu", "time": "Il y a 1h"}
-]
+RECENT_TICKETS: List[Dict[str, Any]] = []
 
 if is_fresh_install():
     CLASSES_CATALOG.clear()
@@ -370,12 +353,16 @@ def add_subgroup(req: AddSubgroupRequest):
     return {"success": True, "class_id": cid, "subgroups": cls["subgroups"]}
 
 @app.post("/api/v1/users/create")
-def create_user_endpoint(req: CreateUserRequest, authorization: Optional[str] = Header(default=None)):
+def create_user_endpoint(
+    req: CreateUserRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     if authorization:
         from admin_routes import _require_permission
         _require_permission(authorization, "users.manage")
     uname = req.username.lower().strip()
-    if any(u["username"] == uname for u in TEST_USERS):
+    if get_user(db, uname):
         raise HTTPException(status_code=400, detail="Nom d'utilisateur déjà existant")
     from admin_routes import _STATE
     from rbac import build_user_rbac_view, ensure_rbac_state, normalize_user_roles
@@ -383,29 +370,42 @@ def create_user_endpoint(req: CreateUserRequest, authorization: Optional[str] = 
     valid_ids = {r["id"] for r in roles_catalog}
     raw_roles = getattr(req, "roles", None)
     user_roles = normalize_user_roles(raw_roles, req.role, valid_ids)
-    new_user = {
+    raw_password = req.password.strip() if req.password and req.password.strip() else f"Pass{random.randint(1000, 9999)}!"
+    new_user_data = {
         "username": uname,
         "display_name": f"{req.first_name.capitalize()} {req.last_name.upper()}",
         "role": user_roles[0],
         "roles": user_roles,
         "classe": req.classe or "Sans affectation",
         "subgroup": req.subgroup or "-",
-        "password": (req.password.strip() if req.password and req.password.strip() else f"Pass{random.randint(1000, 9999)}!"),
         "room": "B204",
-        "app": "Thonny IDE" if "eleve" in user_roles and len(user_roles) == 1 else "Veyon Master"
+        "status": "active",
+        "is_active": True,
+        "password_hash": hash_password(raw_password),
     }
-    view = build_user_rbac_view(new_user, roles_catalog, matrix)
-    new_user["role"] = view["effective_role"]
-    TEST_USERS.append(new_user)
-    save_users_state()
-    if req.classe and req.classe.upper() in CLASSES_CATALOG and new_user["role"] == "eleve":
+    view = build_user_rbac_view(new_user_data, roles_catalog, matrix)
+    new_user_data["role"] = view["effective_role"]
+    try:
+        record = create_db_user(db, new_user_data)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Nom d'utilisateur déjà existant")
+    except Exception:
+        db.rollback()
+        raise
+    new_user = {
+        **{key: value for key, value in new_user_data.items() if key != "password_hash"},
+        "app": "Thonny IDE" if "eleve" in user_roles and len(user_roles) == 1 else "Veyon Master",
+    }
+    if req.classe and req.classe.upper() in CLASSES_CATALOG and record.role == "eleve":
         CLASSES_CATALOG[req.classe.upper()]["students_count"] += 1
     from sessions import ensure_nas_user_home
-    ensure_nas_user_home(uname, new_user["password"])
-    return {"success": True, "user": {**new_user, **view}}
+    ensure_nas_user_home(uname, raw_password)
+    return {"success": True, "user": {**new_user, "password": raw_password, **view}}
 
 @app.post("/api/v1/users/import-csv")
-def import_csv_endpoint(req: CsvImportRequest):
+def import_csv_endpoint(req: CsvImportRequest, db: Session = Depends(get_db)):
     import io, csv
     f = io.StringIO(req.csv_content.strip())
     reader = csv.DictReader(f)
@@ -419,21 +419,29 @@ def import_csv_endpoint(req: CsvImportRequest):
         if not nom or not prenom:
             continue
         uname = f"{prenom.lower()}.{nom.lower()}"
+        raw_password = f"Pass{random.randint(1000, 9999)}!"
         user = {
             "username": uname,
             "display_name": f"{prenom.capitalize()} {nom.upper()}",
             "role": role,
             "classe": classe,
             "subgroup": subgroup,
-            "password": f"Pass{random.randint(1000, 9999)}!",
+            "password": raw_password,
             "room": "B204",
             "app": "Thonny IDE" if role == "eleve" else "Veyon Master"
         }
         imported.append(user)
         if not req.dry_run:
-            if not any(u["username"] == uname for u in TEST_USERS):
-                TEST_USERS.append(user)
-                save_users_state()
+            if get_user(db, uname) is None:
+                try:
+                    create_db_user(db, {
+                        **{key: value for key, value in user.items() if key not in {"password", "app"}},
+                        "is_active": True,
+                        "password_hash": hash_password(raw_password),
+                    })
+                except IntegrityError:
+                    db.rollback()
+                    continue
             if classe not in CLASSES_CATALOG:
                 CLASSES_CATALOG[classe] = {
                     "id": classe,
@@ -449,6 +457,12 @@ def import_csv_endpoint(req: CsvImportRequest):
                 CLASSES_CATALOG[classe]["students_count"] += 1
             if role in ["enseignant", "prof"] and uname not in CLASSES_CATALOG[classe]["teachers"]:
                 CLASSES_CATALOG[classe]["teachers"].append(uname)
+    if not req.dry_run:
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
     return {"success": True, "count": len(imported), "imported": imported, "dry_run": req.dry_run}
 
 
@@ -463,14 +477,14 @@ class RolloverRequest(BaseModel):
     promote_students: bool = True
 
 @app.post("/api/v1/students/change-class")
-def change_student_class(req: ChangeStudentClassRequest):
-    user = next((u for u in TEST_USERS if u["username"] == req.username), None)
+def change_student_class(req: ChangeStudentClassRequest, db: Session = Depends(get_db)):
+    user = get_user(db, req.username)
     if not user:
         raise HTTPException(status_code=404, detail="Élève introuvable")
     
-    old_class = user.get("classe", "")
-    user["classe"] = req.new_classe
-    user["subgroup"] = req.new_subgroup or "-"
+    old_class = user.classe or ""
+    update_db_user(db, req.username, {"classe": req.new_classe, "subgroup": req.new_subgroup or "-"})
+    db.commit()
     
     # Update student counts in catalog
     if old_class in CLASSES_CATALOG and CLASSES_CATALOG[old_class]["students_count"] > 0:
@@ -481,47 +495,48 @@ def change_student_class(req: ChangeStudentClassRequest):
     return {"success": True, "username": req.username, "old_class": old_class, "new_class": req.new_classe, "subgroup": req.new_subgroup}
 
 @app.post("/api/v1/rollover/simulate")
-def simulate_rollover(req: RolloverRequest):
+def simulate_rollover(req: RolloverRequest, db: Session = Depends(get_db)):
     promoted = []
     archived = []
-    for u in TEST_USERS:
-        if u.get("role") == "eleve":
-            cls = u.get("classe", "")
+    users = get_all_users(db)
+    for u in users:
+        if u.role == "eleve":
+            cls = u.classe or ""
             if "TERM" in cls.upper() or "TG" in cls.upper():
-                archived.append({"username": u["username"], "name": u["display_name"], "classe": cls, "action": "Archivage (Sortant)"})
+                archived.append({"username": u.username, "name": u.display_name, "classe": cls, "action": "Archivage (Sortant)"})
             elif "1G" in cls.upper() or "1ERE" in cls.upper():
-                promoted.append({"username": u["username"], "name": u["display_name"], "from": cls, "to": "TG1", "action": "Promotion en Terminale"})
+                promoted.append({"username": u.username, "name": u.display_name, "from": cls, "to": "TG1", "action": "Promotion en Terminale"})
             elif "2NDE" in cls.upper():
-                promoted.append({"username": u["username"], "name": u["display_name"], "from": cls, "to": "1G1", "action": "Promotion en Première"})
+                promoted.append({"username": u.username, "name": u.display_name, "from": cls, "to": "1G1", "action": "Promotion en Première"})
     return {
         "success": True,
         "school_year": req.school_year,
         "summary": {
             "promoted_count": len(promoted),
             "archived_count": len(archived),
-            "total_students": len([u for u in TEST_USERS if u.get("role") == "eleve"])
+            "total_students": sum(1 for u in users if u.role == "eleve")
         },
         "promoted": promoted,
         "archived": archived
     }
 
 @app.post("/api/v1/rollover/apply")
-def apply_rollover(req: RolloverRequest):
+def apply_rollover(req: RolloverRequest, db: Session = Depends(get_db)):
     count_promoted = 0
     count_archived = 0
-    for u in TEST_USERS:
-        if u.get("role") == "eleve":
-            cls = u.get("classe", "")
+    for user in get_all_users(db):
+        if user.role == "eleve":
+            cls = user.classe or ""
             if "TERM" in cls.upper() or "TG" in cls.upper():
-                u["classe"] = "Anciens Élèves (Archivés)"
-                u["subgroup"] = "Sortant"
+                update_db_user(db, user.username, {"classe": "Anciens Élèves (Archivés)", "subgroup": "Sortant"})
                 count_archived += 1
             elif "1G" in cls.upper() or "1ERE" in cls.upper():
-                u["classe"] = "TG1"
+                update_db_user(db, user.username, {"classe": "TG1"})
                 count_promoted += 1
             elif "2NDE" in cls.upper():
-                u["classe"] = "1G1"
+                update_db_user(db, user.username, {"classe": "1G1"})
                 count_promoted += 1
+    db.commit()
     return {"success": True, "message": f"Bascule {req.school_year} appliquée avec succès ({count_promoted} promus, {count_archived} archivés)."}
 
 # --- PARAMÈTRES GÉNÉRAUX & ENRÔLEMENT ---
@@ -548,7 +563,7 @@ def toggle_parc_enrollment(req: ParcEnrollmentToggle):
     return {"success": True, "enrollment_enabled": SYSTEM_SETTINGS["enrollment_enabled"]}
 
 @app.post("/api/v1/parc/enroll")
-def parc_enroll(req: FlexibleEnrollRequest):
+def parc_enroll(req: FlexibleEnrollRequest, db: Session = Depends(get_db)):
     b_id = req.building_id or req.building or "BAT-C"
     r_id = req.room_id or req.room or "C12"
     ip = req.ip or req.ip_address or "192.168.10.x"
@@ -561,20 +576,29 @@ def parc_enroll(req: FlexibleEnrollRequest):
             detail="L'enrôlement est actuellement désactivé par l'administrateur."
         )
     
-    new_machine = {
+    if get_machine(db, h_clean):
+        raise HTTPException(status_code=409, detail=f"Le poste {h_clean} existe déjà.")
+    record = enroll_machine(db, {
         "hostname": h_clean,
-        "room": r_id,
         "room_id": r_id,
         "building_id": b_id,
-        "ip": ip,
-        "mac": mac,
-        "user": "Session Libre",
+        "ip_address": ip,
+        "mac_address": mac.lower() if mac and mac != "Non renseignée" else None,
+        "logged_in_user": "Session Libre",
         "role": req.role or "eleve",
         "locked": False,
         "status": "online",
-        "enrolled_at": datetime.datetime.now().isoformat()
-    }
-    ENROLLED_MACHINES[h_clean] = new_machine
+        "enrolled_at": datetime.datetime.now(datetime.timezone.utc),
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"Le poste {h_clean} existe déjà.")
+    except Exception:
+        db.rollback()
+        raise
+    new_machine = machine_record_to_dict(record)
     return {"success": True, "machine": new_machine, "message": f"Poste {h_clean} enrôlé avec succès !"}
 
 # --- GESTION DES BÂTIMENTS ---
@@ -647,39 +671,43 @@ def delete_room(room_id: str):
 
 # --- GESTION DES MACHINES & PARC ---
 @app.get("/api/v1/machines")
-def list_machines(room_id: Optional[str] = None, building_id: Optional[str] = None):
-    machines = list(ENROLLED_MACHINES.values())
-    if room_id:
-        machines = [m for m in machines if m.get("room") == room_id or m.get("room_id") == room_id]
-    if building_id:
-        machines = [m for m in machines if m.get("building_id") == building_id]
-    return machines
+def list_machines(
+    room_id: Optional[str] = None,
+    building_id: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    return [machine_record_to_dict(m) for m in get_machines(db, room_id, building_id)]
 
 @app.put("/api/v1/machines/{hostname}/move")
-def move_machine(hostname: str, req: MoveMachineRequest):
-    m = ENROLLED_MACHINES.get(hostname)
-    if not m:
+def move_machine(hostname: str, req: MoveMachineRequest, db: Session = Depends(get_db)):
+    machine = get_machine(db, hostname)
+    if machine is None:
         raise HTTPException(status_code=404, detail="Machine introuvable")
-    m["room"] = req.new_room_id
-    m["room_id"] = req.new_room_id
+    new_building_id = machine.building_id
     if req.new_building_id:
-        m["building_id"] = req.new_building_id
+        new_building_id = req.new_building_id
     elif req.new_room_id in ROOM_CATALOG:
-        m["building_id"] = ROOM_CATALOG[req.new_room_id].get("building_id", "")
-    return {"success": True, "machine": m}
+        new_building_id = ROOM_CATALOG[req.new_room_id].get("building_id", "")
+    updated = update_machine(db, hostname, {"room_id": req.new_room_id, "building_id": new_building_id})
+    db.commit()
+    return {"success": True, "machine": machine_record_to_dict(updated)}
 
 @app.delete("/api/v1/machines/{hostname}")
-def delete_machine(hostname: str):
-    if hostname in ENROLLED_MACHINES:
-        del ENROLLED_MACHINES[hostname]
-        return {"success": True, "message": f"Machine {hostname} supprimée"}
-    raise HTTPException(status_code=404, detail="Machine introuvable")
+def delete_machine_endpoint(hostname: str, db: Session = Depends(get_db)):
+    if not delete_machine(db, hostname):
+        raise HTTPException(status_code=404, detail="Machine introuvable")
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Impossible de supprimer cette machine car elle est liée à des tickets.")
+    return {"success": True, "message": f"Machine {hostname} supprimée"}
 
 # --- SUGGESTION DE NOM ET ENRÔLEMENT CLIENT ---
 @app.get("/api/v1/enroll/suggest-hostname")
-def suggest_hostname(room_id: str, building_id: Optional[str] = None):
+def suggest_hostname(room_id: str, building_id: Optional[str] = None, db: Session = Depends(get_db)):
     room_clean = room_id.replace(" ", "").upper()
-    existing_hostnames = [m["hostname"].upper() for m in ENROLLED_MACHINES.values()]
+    existing_hostnames = [m.hostname.upper() for m in get_machines(db)]
     num = 1
     while True:
         candidate = f"{room_clean}-PC{num:02d}"
@@ -688,10 +716,10 @@ def suggest_hostname(room_id: str, building_id: Optional[str] = None):
         num += 1
 
 @app.post("/api/v1/enroll/check-hostname")
-def check_hostname(req: Dict[str, Any]):
+def check_hostname(req: Dict[str, Any], db: Session = Depends(get_db)):
     raw_h = req.get("hostname", "")
     h_clean = str(raw_h).strip()
-    exists = any(m["hostname"].upper() == h_clean.upper() for m in ENROLLED_MACHINES.values())
+    exists = get_machine(db, h_clean) is not None
     return {"hostname": h_clean, "available": not exists}
 
 def _sign_enrollment_payload(payload: Dict[str, Any]) -> str:
@@ -710,29 +738,30 @@ def list_enroll_roles():
 
 
 @app.get("/api/v1/enroll/status/{client_id}")
-def get_enrollment_status(client_id: str):
+def get_enrollment_status(client_id: str, db: Session = Depends(get_db)):
     cid = client_id.strip()
-    for m in ENROLLED_MACHINES.values():
-        if cid and m.get("client_id") == cid:
-            room_id = m.get("room_id") or m.get("room", "")
-            room_profile = ROOM_CATALOG.get(room_id, {}).get("profile", "standard")
-            profile = {
-                "id": room_profile,
-                "room_id": room_id,
-                "building_id": m.get("building_id", ""),
-                "role": m.get("role", "eleve"),
-            }
-            return {
-                "enrolled": True,
-                "machine": m,
-                "profile": profile,
-                "signature": _sign_enrollment_payload({"client_id": cid, "hostname": m["hostname"], "profile": profile}),
-            }
-    return {"enrolled": False}
+    machine = find_machine_by_identity(db, client_id=cid) if cid else None
+    if machine is None:
+        return {"enrolled": False}
+    machine_data = machine_record_to_dict(machine)
+    room_id = machine.room_id
+    room_profile = ROOM_CATALOG.get(room_id, {}).get("profile", machine.profile_id or "standard")
+    profile = {
+        "id": room_profile,
+        "room_id": room_id,
+        "building_id": machine.building_id,
+        "role": machine.role,
+    }
+    return {
+        "enrolled": True,
+        "machine": machine_data,
+        "profile": profile,
+        "signature": _sign_enrollment_payload({"client_id": cid, "hostname": machine.hostname, "profile": profile}),
+    }
 
 
 @app.post("/api/v1/enroll/client-enroll")
-def client_enroll(req: ClientEnrollRequest):
+def client_enroll(req: ClientEnrollRequest, db: Session = Depends(get_db)):
     if not SYSTEM_SETTINGS.get("enrollment_enabled", False):
         raise HTTPException(
             status_code=403,
@@ -756,50 +785,55 @@ def client_enroll(req: ClientEnrollRequest):
     if role_clean not in ("eleve", "prof"):
         raise HTTPException(status_code=400, detail=f"Rôle invalide : '{role_clean}'.")
 
-    # Idempotence : reconnaître un poste déjà enrôlé via client_id ou mac_address stable
-    for existing in ENROLLED_MACHINES.values():
-        same_cid = cid_clean and existing.get("client_id") == cid_clean
-        same_mac = mac_clean and existing.get("mac", "").lower() == mac_clean
-        if same_cid or same_mac:
-            room_id = existing.get("room_id") or existing.get("room", r_clean)
-            room_profile = ROOM_CATALOG.get(room_id, {}).get("profile", "standard")
-            profile = {
-                "id": room_profile,
-                "room_id": room_id,
-                "building_id": existing.get("building_id", b_clean),
-                "role": existing.get("role", role_clean),
-            }
-            return {
-                "success": True,
-                "idempotent": True,
-                "status": "enrolled",
-                "machine": existing,
-                "profile": profile,
-                "signature": _sign_enrollment_payload({"client_id": cid_clean, "hostname": existing["hostname"], "profile": profile}),
-                "message": f"Poste {existing['hostname']} déjà enrôlé (reprise idempotente).",
-            }
+    # Idempotence : reconnaître un poste déjà enrôlé via client_id ou MAC stable.
+    existing = find_machine_by_identity(db, client_id=cid_clean, mac_address=mac_clean)
+    if existing is not None:
+        room_id = existing.room_id
+        profile = {
+            "id": ROOM_CATALOG.get(room_id, {}).get("profile", existing.profile_id or "standard"),
+            "room_id": room_id,
+            "building_id": existing.building_id,
+            "role": existing.role,
+        }
+        return {
+            "success": True,
+            "idempotent": True,
+            "status": "enrolled",
+            "machine": machine_record_to_dict(existing),
+            "profile": profile,
+            "signature": _sign_enrollment_payload({"client_id": cid_clean, "hostname": existing.hostname, "profile": profile}),
+            "message": f"Poste {existing.hostname} déjà enrôlé (reprise idempotente).",
+        }
 
-    if any(m["hostname"].upper() == h_clean.upper() for m in ENROLLED_MACHINES.values()):
+    if any(machine.hostname.upper() == h_clean.upper() for machine in get_machines(db)):
         raise HTTPException(
             status_code=400,
             detail=f"Le nom d'ordinateur '{h_clean}' est déjà attribué à une autre machine."
         )
 
-    new_machine = {
-        "client_id": cid_clean,
+    new_machine = enroll_machine(db, {
+        "client_id": cid_clean or None,
         "hostname": h_clean,
-        "room": r_clean,
         "room_id": r_clean,
         "building_id": b_clean,
-        "ip": req.ip_address or "192.168.10.x",
-        "mac": req.mac_address or "Non renseignée",
-        "user": "Session Libre",
+        "profile_id": room_info.get("profile", "standard"),
+        "ip_address": req.ip_address or "",
+        "mac_address": mac_clean or None,
+        "logged_in_user": "Session Libre",
         "role": role_clean,
         "locked": False,
         "status": "online",
-        "enrolled_at": datetime.datetime.now().isoformat()
-    }
-    ENROLLED_MACHINES[h_clean] = new_machine
+        "enrolled_at": datetime.datetime.now(datetime.timezone.utc),
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Identité machine ou nom d'hôte déjà enrôlé.")
+    except Exception:
+        db.rollback()
+        raise
+    new_machine_data = machine_record_to_dict(new_machine)
     profile = {
         "id": room_info.get("profile", "standard"),
         "room_id": r_clean,
@@ -810,55 +844,80 @@ def client_enroll(req: ClientEnrollRequest):
         "success": True,
         "idempotent": False,
         "status": "enrolled",
-        "machine": new_machine,
+        "machine": new_machine_data,
         "profile": profile,
         "signature": _sign_enrollment_payload({"client_id": cid_clean, "hostname": h_clean, "profile": profile}),
         "message": f"Poste {h_clean} enrôlé avec succès !",
     }
 
 @app.get("/api/v1/users")
-def list_test_users(authorization: Optional[str] = Header(default=None)):
+def list_test_users(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     from admin_routes import _STATE, _require_permission
     from rbac import build_user_rbac_view, ensure_rbac_state
     if authorization:
         _require_permission(authorization, "users.view")
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     result = []
-    for u in TEST_USERS:
-        view = build_user_rbac_view(u, roles_catalog, matrix)
+    for user in get_all_users(db):
+        safe_user = {
+            "username": user.username,
+            "display_name": user.display_name,
+            "email": user.email,
+            "role": user.role,
+            "roles": user.roles,
+            "classe": user.classe,
+            "subgroup": user.subgroup,
+            "groups": user.groups,
+            "room": user.room,
+            "status": user.status,
+            "is_active": user.is_active,
+            "is_supreme": user.is_supreme,
+        }
+        view = build_user_rbac_view(safe_user, roles_catalog, matrix)
         result.append({
-            **u,
+            **safe_user,
             **view,
         })
     return result
 
 @app.post("/api/v1/control/lock-room")
-def lock_room_control(req: LockRoomRequest, authorization: Optional[str] = Header(default=None)):
+def lock_room_control(
+    req: LockRoomRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     if authorization:
         from admin_routes import _require_permission
         _require_permission(authorization, "parc.room_lock")
     count = 0
-    for m in ENROLLED_MACHINES.values():
-        if req.room_id == "*" or (m.get("room") == req.room_id and m.get("role") == "eleve"):
-            if req.action == "lock":
-                m["locked"] = True
-            elif req.action == "unlock":
-                m["locked"] = False
+    machines = get_machines(db, room_id=None if req.room_id == "*" else req.room_id)
+    for machine in machines:
+        if req.room_id == "*" or machine.role == "eleve":
+            if req.action in ("lock", "unlock"):
+                update_machine(db, machine.hostname, {"locked": req.action == "lock"})
             count += 1
+    db.commit()
     return {"success": True, "action": req.action, "affected_machines": count, "message": req.message_text}
 
 
 @app.post("/api/v1/control/unlock-all")
-def unlock_all_machines(authorization: Optional[str] = Header(default=None)):
+def unlock_all_machines(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     from admin_routes import _require_permission
     actor = _require_permission(authorization, "parc.room_lock")["username"]
     count = 0
-    for m in ENROLLED_MACHINES.values():
-        m["locked"] = False
+    for machine in get_machines(db):
+        update_machine(db, machine.hostname, {"locked": False})
         count += 1
     for m in INVENTORY_FLEET:
         m["locked"] = False
         count += 1
+    db.commit()
     return {
         "success": True,
         "action": "unlock",
@@ -868,68 +927,102 @@ def unlock_all_machines(authorization: Optional[str] = Header(default=None)):
     }
 
 @app.post("/api/v1/control/reset-password")
-def reset_password(req: ResetPasswordRequest, authorization: Optional[str] = Header(default=None)):
-    actor = None
-    if authorization:
-        from admin_routes import _require_permission
-        actor = _require_permission(authorization, "users.manage")["username"]
+def reset_password(
+    req: ResetPasswordRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    from admin_routes import _require_permission
+    actor = _require_permission(authorization, "users.manage")["username"]
     target = req.username.strip().lower()
-    user = next((u for u in TEST_USERS if u["username"].lower() == target), None)
+    user = get_user(db, target)
     if not user:
         raise HTTPException(status_code=404, detail="Utilisateur inconnu")
-    if user.get("is_supreme") and (not actor or actor.lower() != target):
+    if user.is_supreme and actor.lower() != target:
         raise HTTPException(
             status_code=403,
             detail="Le mot de passe de l'administrateur suprême ne peut être modifié que par lui-même.",
         )
     new_pwd = (req.new_password or "").strip() or f"Pass{datetime.datetime.now().strftime('%M%S')}!"
-    user["password"] = new_pwd
-    save_users_state()
+    update_db_user(db, target, {"password_hash": hash_password(new_pwd)})
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     from sessions import ensure_nas_user_home
-    ensure_nas_user_home(user["username"], new_pwd)
-    return {"success": True, "username": user["username"], "new_password": new_pwd}
+    ensure_nas_user_home(user.username, new_pwd)
+    return {"success": True, "username": user.username, "new_password": new_pwd}
 
 @app.post("/api/v1/enroll/generate-otp", response_model=OtpGenerationResponse)
-def generate_otp(req: OtpGenerationRequest):
+def generate_otp(req: OtpGenerationRequest, db: Session = Depends(get_db)):
     if req.room_id not in ROOM_CATALOG:
         raise HTTPException(status_code=404, detail=f"Salle {req.room_id} inexistante")
-    
-    code = f"LYUX-{''.join(random.choices(string.ascii_uppercase + string.digits, k=6))}"
-    expire = (datetime.datetime.now() + datetime.timedelta(minutes=req.validity_minutes)).isoformat()
-    ACTIVE_OTPS[code] = {"room_id": req.room_id, "expires_at": expire}
-    
-    return OtpGenerationResponse(otp_code=code, expires_at=expire, room_id=req.room_id)
+
+    try:
+        otp = create_otp(db, req.room_id, req.admin_user, req.validity_minutes)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception:
+        db.rollback()
+        raise
+    return OtpGenerationResponse(otp_code=otp.code, expires_at=otp.expires_at.isoformat(), room_id=otp.room_id)
 
 @app.post("/api/v1/enroll/validate-otp", response_model=MachineEnrollmentResponse)
-def validate_enrollment(req: MachineEnrollmentRequest):
-    otp_data = ACTIVE_OTPS.get(req.otp_code)
-    if not otp_data:
+def validate_enrollment(req: MachineEnrollmentRequest, db: Session = Depends(get_db)):
+    otp = get_otp(db, req.otp_code)
+    if otp is None or otp.used:
         raise HTTPException(status_code=400, detail="Code OTP d'enrôlement invalide ou expiré")
     
     room_id = req.room_id
     if room_id not in ROOM_CATALOG:
-        room_id = otp_data["room_id"]
+        room_id = otp.room_id
 
     if req.is_teacher_pc:
         hostname = f"{room_id.lower()}-prof"
         role = "prof"
     else:
-        num = ROOM_COUNTERS.get(room_id, 1)
+        room_prefix = f"{room_id.lower()}-pc"
+        used_numbers = []
+        for machine in get_machines(db, room_id=room_id):
+            suffix = machine.hostname.lower().removeprefix(room_prefix)
+            if suffix.isdigit():
+                used_numbers.append(int(suffix))
+        num = max(used_numbers, default=0) + 1
         hostname = f"{room_id.lower()}-pc{num:02d}"
-        ROOM_COUNTERS[room_id] = num + 1
         role = "eleve"
 
     room_profile = ROOM_CATALOG[room_id]["profile"]
-    
-    ENROLLED_MACHINES[hostname] = {
+    if not validate_otp(db, req.otp_code, otp.room_id):
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Code OTP d'enrôlement déjà utilisé ou expiré")
+    record = enroll_machine(db, {
         "hostname": hostname,
-        "room": room_id,
-        "ip": f"192.168.100.{random.randint(40, 200)}",
-        "user": "Session Libre",
+        "room_id": room_id,
+        "building_id": ROOM_CATALOG[room_id].get("building_id", ""),
+        "profile_id": room_profile,
+        "mac_address": req.mac_address,
+        "serial_number": req.serial_number,
+        "cpu_info": req.cpu_info or "",
+        "ram_mb": req.ram_mb,
+        "is_teacher_pc": req.is_teacher_pc,
+        "ip_address": "",
         "role": role,
+        "logged_in_user": "Session Libre",
         "locked": False,
-        "status": "online"
-    }
+        "status": "online",
+        "enrolled_at": datetime.datetime.now(datetime.timezone.utc),
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Le poste ou l'adresse MAC est déjà enrôlé.")
+    except Exception:
+        db.rollback()
+        raise
 
     return MachineEnrollmentResponse(
         status="enrolled",
@@ -942,14 +1035,35 @@ def validate_enrollment(req: MachineEnrollmentRequest):
     )
 
 @app.post("/api/v1/tickets", response_model=TicketCreationResponse)
-def create_ticket(req: TicketCreationRequest):
+def create_ticket(req: TicketCreationRequest, db: Session = Depends(get_db)):
+    if get_user(db, req.username) is None:
+        raise HTTPException(status_code=404, detail="Utilisateur associé au ticket introuvable.")
+    if get_machine(db, req.hostname) is None:
+        raise HTTPException(status_code=404, detail="Poste associé au ticket introuvable.")
     ticket_id = f"GLPI-#{random.randint(1000, 9999)}"
-    RECENT_TICKETS.insert(0, {
-        "id": ticket_id,
+    ticket_record = create_db_ticket(db, {
+        "ticket_id": ticket_id,
         "title": req.title,
-        "author": req.username,
+        "category": req.category,
+        "description": req.description,
+        "hostname": req.hostname,
+        "username": req.username,
+        "status": "new",
+    })
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="La référence du ticket existe déjà.")
+    except Exception:
+        db.rollback()
+        raise
+    RECENT_TICKETS.insert(0, {
+        "id": ticket_record.ticket_id,
+        "title": ticket_record.title,
+        "author": ticket_record.username,
         "status": "Nouveau",
-        "time": "À l'instant"
+        "time": "À l'instant",
     })
     return TicketCreationResponse(
         success=True,
@@ -1222,7 +1336,7 @@ def deploy_apps():
     }
 
 @app.get("/api/v1/apps/client")
-def get_client_apps(role: Optional[str] = None):
+def get_client_apps(role: Optional[str] = None, db: Session = Depends(get_db)):
     """Endpoint interrogé par les postes clients pour savoir quels paquets installer et quels rôles ont accès."""
     items = []
     for entry in APPS_CATALOG.values():
@@ -1230,9 +1344,9 @@ def get_client_apps(role: Optional[str] = None):
         item["authorized"] = _is_role_allowed_for_app(entry, role)
         items.append(item)
     peer_caches = [
-        f"http://{m['ip']}:3142"
-        for m in ENROLLED_MACHINES.values()
-        if m.get("status") == "online" and m.get("ip")
+        f"http://{machine.ip_address}:3142"
+        for machine in get_machines(db)
+        if machine.status == "online" and machine.ip_address
     ]
     return {
         "cache_proxy": "http://192.168.10.1:3142",
@@ -1764,19 +1878,18 @@ def get_client_profile_manifest(
     schema_version: int = 1,
     client_version: str = "1.0.0",
     current_hash: str = "",
+    db: Session = Depends(get_db),
 ):
     """Retourne le manifeste de profil signé Ed25519 pour un poste enrôlé et autorisé."""
     if schema_version != 1:
         raise HTTPException(status_code=400, detail=f"schema_version non supportée : {schema_version}")
 
-    matched = None
-    for m in ENROLLED_MACHINES.values():
-        if (client_id and m.get("client_id") == client_id) or m.get("hostname", "").lower() == hostname.strip().lower():
-            matched = m
-            break
-    if not matched:
+    matched = find_machine_by_identity(db, client_id=client_id) if client_id else None
+    if matched is None:
+        matched = get_machine(db, hostname.strip())
+    if matched is None:
         raise HTTPException(status_code=403, detail="Poste non enrôlé ou non autorisé.")
-    if matched.get("building_id") != building_id or (matched.get("room_id") or matched.get("room")) != room_id:
+    if matched.building_id != building_id or matched.room_id != room_id:
         raise HTTPException(status_code=403, detail="Portée bâtiment/salle refusée pour ce poste.")
 
     room_profile = ROOM_CATALOG.get(room_id, {}).get("profile", "standard")

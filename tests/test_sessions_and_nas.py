@@ -1,11 +1,56 @@
 import sys
 from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lyux-server-api" / "src"))
 import main as server_main  # noqa: E402
+import admin_routes  # noqa: E402
+from database import Base, get_db  # noqa: E402
+from orm_models import User  # noqa: E402
+from security import hash_password  # noqa: E402
 
 client = TestClient(server_main.app)
+
+
+@pytest.fixture(autouse=True)
+def sqlite_test_database(monkeypatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(admin_routes, "SessionLocal", sessionmaker(autocommit=False, autoflush=False, bind=engine))
+    with Session(engine) as session:
+        session.add(User(
+            username="lyux-admin",
+            display_name="Administrateur LyuX",
+            role="admin",
+            roles=["admin"],
+            classe="Administration",
+            room="ALL",
+            status="active",
+            is_active=True,
+            is_supreme=True,
+            password_hash=hash_password("LyuxAdmin2026!"),
+        ))
+        session.commit()
+
+    def override_get_db():
+        with Session(engine) as session:
+            yield session
+
+    server_main.app.dependency_overrides[get_db] = override_get_db
+    try:
+        yield
+    finally:
+        server_main.app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
 
 
 def _login(username: str, password: str) -> str:
@@ -77,6 +122,11 @@ def test_student_single_session_enforced_and_teacher_multi_session_allowed():
 
 def test_nas_home_path_unchanged_across_class_change_or_redoublement():
     admin_tok = _login("lyux-admin", "LyuxAdmin2026!")
+    client.post(
+        "/api/v1/users/create",
+        headers={"Authorization": f"Bearer {admin_tok}"},
+        json={"username": "l.martin", "first_name": "Lucas", "last_name": "Martin", "role": "eleve", "classe": "1G1"},
+    )
     # Simulation d'un redoublement / changement de classe de l.martin
     client.put(
         "/api/v1/users/l.martin",

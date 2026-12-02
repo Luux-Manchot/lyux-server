@@ -188,6 +188,7 @@ services:
     restart: unless-stopped
     environment:
       - LYUX_ENV=production
+      - LYUX_DATA_DIR=/app/data
       - LYUX_FRESH_INSTALL=${LYUX_FRESH_INSTALL:-false}
       - LYUX_AUTH_SECRET=${LYUX_AUTH_SECRET:-}
       - LYUX_DOMAIN=${LYUX_DOMAIN:-lyux.lan}
