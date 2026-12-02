@@ -1,21 +1,46 @@
 import sys
 from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lyux-server-api" / "src"))
 import main as server_main  # noqa: E402
 import admin_routes  # noqa: E402
+from database import Base, get_db  # noqa: E402
 
 client = TestClient(server_main.app)
 
 
+@pytest.fixture(autouse=True)
+def sqlite_test_database():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    admin_routes.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def override_get_db():
+        with Session(engine) as session:
+            yield session
+
+    server_main.app.dependency_overrides[get_db] = override_get_db
+    try:
+        yield
+    finally:
+        server_main.app.dependency_overrides.pop(get_db, None)
+        engine.dispose()
+
+
 def test_bootstrap_fresh_install_and_supreme_admin_protection(monkeypatch, tmp_path):
     monkeypatch.setenv("LYUX_FRESH_INSTALL", "true")
-    users_file = tmp_path / "users_state.json"
     state_file = tmp_path / "admin_state.json"
 
-    monkeypatch.setattr(server_main, "USERS_STATE_PATH", users_file)
-    monkeypatch.setattr(server_main, "TEST_USERS", [])
     monkeypatch.setattr(admin_routes, "STATE_FILE", state_file)
     monkeypatch.setattr(admin_routes, "_STATE", admin_routes._load_state())
 

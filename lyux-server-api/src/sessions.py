@@ -7,6 +7,29 @@ import datetime
 import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy.orm import Session
+
+try:
+    from .crud import (
+        delete_active_session,
+        get_active_sessions,
+        get_all_active_sessions,
+        get_all_session_sync,
+        get_session_sync,
+        upsert_active_session,
+        upsert_session_sync,
+    )
+except ImportError:
+    from crud import (
+        delete_active_session,
+        get_active_sessions,
+        get_all_active_sessions,
+        get_all_session_sync,
+        get_session_sync,
+        upsert_active_session,
+        upsert_session_sync,
+    )
+
 NAS_BASE = "/srv/samba"
 
 
@@ -126,6 +149,114 @@ def register_logout(
         "last_sync_at": now,
         "remaining_sessions": remaining,
     }
+
+
+def check_and_register_session_db(
+    db: Session,
+    *,
+    username: str,
+    hostname: str,
+    ip: str = "",
+    allow_multi_session: bool = False,
+    classe: Optional[str] = None,
+    school_year: str = "2026-2027",
+) -> Tuple[bool, int, Dict[str, Any]]:
+    uname = (username or "").strip().lower()
+    host = (hostname or "").strip().upper()
+    if not uname or not host:
+        return False, 400, {"detail": "Nom d'utilisateur et nom de poste requis."}
+
+    current_sessions = get_active_sessions(db, uname)
+    other_hosts = [session.hostname for session in current_sessions if session.hostname != host]
+    if other_hosts and not allow_multi_session:
+        other = other_hosts[0]
+        return False, 409, {
+            "detail": f"Utilisateur déjà connecté sur le poste {other}.",
+            "code": "ALREADY_LOGGED_IN",
+            "active_hostname": other,
+            "multi_session_allowed": False,
+        }
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    upsert_active_session(db, uname, host, ip)
+    sync = get_session_sync(db, uname)
+    last_machine = sync.last_machine if sync else None
+    last_sync_at = sync.last_sync_at.isoformat() if sync and sync.last_sync_at else None
+    updated_sessions = [
+        {
+            "hostname": session.hostname,
+            "ip": ip if session.hostname == host else session.ip_address,
+            "started_at": now.isoformat() if session.hostname == host else session.started_at.isoformat(),
+            "last_seen": now.isoformat() if session.hostname == host else session.last_seen.isoformat(),
+        }
+        for session in current_sessions
+        if session.hostname != host
+    ]
+    updated_sessions.append({"hostname": host, "ip": ip, "started_at": now.isoformat(), "last_seen": now.isoformat()})
+    return True, 200, {
+        "allowed": True,
+        "username": uname,
+        "hostname": host,
+        "multi_session_allowed": allow_multi_session,
+        "active_sessions": updated_sessions,
+        "last_machine": last_machine,
+        "last_sync_at": last_sync_at,
+        "needs_delta_sync": bool(last_machine and last_machine != host) or not last_sync_at,
+        "nas": get_nas_paths(uname, classe, school_year=school_year),
+    }
+
+
+def register_logout_db(
+    db: Session,
+    *,
+    username: str,
+    hostname: str,
+    files_synced: int = 0,
+) -> Dict[str, Any]:
+    uname = (username or "").strip().lower()
+    host = (hostname or "").strip().upper()
+    if not uname or not host:
+        return {"status": "logged_out", "username": uname, "hostname": host, "remaining_sessions": []}
+
+    delete_active_session(db, uname, host)
+    sync = upsert_session_sync(db, uname, host, files_synced)
+    remaining = [
+        {
+            "hostname": session.hostname,
+            "ip": session.ip_address,
+            "started_at": session.started_at.isoformat(),
+            "last_seen": session.last_seen.isoformat(),
+        }
+        for session in get_active_sessions(db, uname)
+    ]
+    return {
+        "status": "logged_out",
+        "username": uname,
+        "hostname": host,
+        "last_machine": host,
+        "last_sync_at": sync.last_sync_at.isoformat() if sync.last_sync_at else None,
+        "remaining_sessions": remaining,
+    }
+
+
+def get_session_state_db(db: Session) -> Dict[str, Any]:
+    active_sessions: Dict[str, List[Dict[str, Any]]] = {}
+    for session in get_all_active_sessions(db):
+        active_sessions.setdefault(session.username, []).append({
+            "hostname": session.hostname,
+            "ip": session.ip_address,
+            "started_at": session.started_at.isoformat(),
+            "last_seen": session.last_seen.isoformat(),
+        })
+    session_sync = {
+        record.username: {
+            "last_machine": record.last_machine,
+            "last_sync_at": record.last_sync_at.isoformat() if record.last_sync_at else None,
+            "files_synced": record.files_synced,
+        }
+        for record in get_all_session_sync(db)
+    }
+    return {"active_sessions": active_sessions, "session_sync": session_sync}
 
 
 def ensure_nas_user_home(username: str, password: Optional[str] = None) -> Dict[str, Any]:
