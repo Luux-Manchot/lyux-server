@@ -11,6 +11,7 @@ import argparse
 import csv
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -493,7 +494,7 @@ def generate_ldif_content(users: List[Dict[str, str]], domain: str = DEFAULT_DOM
         nom = (u.get("nom") or "").strip()
         role = (u.get("role") or "eleves").strip().lower()
         classe = (u.get("classe") or "").strip()
-        pwd = (u.get("motdepasse_temporaire") or "LyuX@2026!").strip()
+        pwd = (u.get("motdepasse_temporaire") or "").strip() or secrets.token_urlsafe(18)
         
         username = generate_username(prenom, nom)
         profile = ROLE_PROFILES.get(role, ROLE_PROFILES["eleves"])
@@ -606,7 +607,7 @@ def import_csv(
         nom = (u.get('nom') or '').strip()
         role = (u.get('role') or 'eleves').strip().lower()
         classe = (u.get('classe') or '').strip()
-        pwd = (u.get('motdepasse_temporaire') or 'LyuX@2026!').strip()
+        pwd = (u.get('motdepasse_temporaire') or '').strip() or secrets.token_urlsafe(18)
         username = generate_username(prenom, nom)
 
         print(f"\n👤 Traitement de {username} ({prenom} {nom} - {role} - {classe}) :")

@@ -1,16 +1,17 @@
-#!/bin/bash
-set -e
-echo "lucas.martin:Lyux2026!" | chpasswd
-echo "emma.bernard:Lyux2026!" | chpasswd
-echo "hugo.dubois:Lyux2026!" | chpasswd
-echo "lea.thomas:Lyux2026!" | chpasswd
-echo "thomas.durand:Lyux2026!" | chpasswd
-echo "sophie.leroy:Lyux2026!" | chpasswd
-echo "alain.direction:Lyux2026!" | chpasswd
-echo "claire.viesco:Lyux2026!" | chpasswd
-echo "admin.lyux:Lyux2026!" | chpasswd
+#!/usr/bin/env bash
+set -euo pipefail
 
-# Débloquer si verrouillé
-passwd -u lucas.martin 2>/dev/null || true
+# Les mots de passe de lab ne doivent jamais être codés en dur dans le dépôt.
+# Génère un mot de passe aléatoire unique par compte et impose le changement au premier login.
+if [ "${LYUX_ALLOW_LAB_USERS:-0}" != "1" ]; then
+    echo "Refus: définir LYUX_ALLOW_LAB_USERS=1 uniquement en environnement de lab isolé." >&2
+    exit 1
+fi
 
-echo "Passwords set successfully on LyuX-Server."
+for user in lucas.martin emma.bernard hugo.dubois lea.thomas thomas.durand sophie.leroy alain.direction claire.viesco admin.lyux; do
+    gen_pw="$(openssl rand -base64 18)"
+    printf '%s:%s\n' "$user" "$gen_pw" | chpasswd
+    chage -d 0 "$user"
+done
+
+echo "Passwords generated and rotated on LyuX-Server (must change at first login)."

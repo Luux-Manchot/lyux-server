@@ -2,11 +2,14 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import html
 import json
 import os
+import secrets
 import subprocess
 import random
 import string
+import threading
 import datetime
 from typing import Optional, List, Dict, Any
 from fastapi import Depends, FastAPI, HTTPException, Header, status, Request
@@ -49,12 +52,24 @@ app = FastAPI(
     description="API de Contrôle, d'Enrôlement et Tableau de Bord LyuX (Opération Manchot)"
 )
 
+_cors_origins_env = os.getenv("LYUX_CORS_ORIGINS", "").strip()
+_cors_origins = (
+    [o.strip() for o in _cors_origins_env.split(",") if o.strip()]
+    if _cors_origins_env
+    else [
+        "https://admin.lyux.lan",
+        "http://admin.lyux.lan",
+        "http://localhost:8087",
+        "http://127.0.0.1:8087",
+    ]
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 def is_fresh_install() -> bool:
@@ -361,7 +376,11 @@ def create_user_endpoint(
     if authorization:
         from admin_routes import _require_permission
         _require_permission(authorization, "users.manage")
-    uname = req.username.lower().strip()
+    from sessions import ensure_nas_user_home, validate_system_username
+    try:
+        uname = validate_system_username(req.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     if get_user(db, uname):
         raise HTTPException(status_code=400, detail="Nom d'utilisateur déjà existant")
     from admin_routes import _STATE
@@ -370,7 +389,7 @@ def create_user_endpoint(
     valid_ids = {r["id"] for r in roles_catalog}
     raw_roles = getattr(req, "roles", None)
     user_roles = normalize_user_roles(raw_roles, req.role, valid_ids)
-    raw_password = req.password.strip() if req.password and req.password.strip() else f"Pass{random.randint(1000, 9999)}!"
+    raw_password = req.password.strip() if req.password and req.password.strip() else secrets.token_urlsafe(24)
     new_user_data = {
         "username": uname,
         "display_name": f"{req.first_name.capitalize()} {req.last_name.upper()}",
@@ -419,7 +438,7 @@ def import_csv_endpoint(req: CsvImportRequest, db: Session = Depends(get_db)):
         if not nom or not prenom:
             continue
         uname = f"{prenom.lower()}.{nom.lower()}"
-        raw_password = f"Pass{random.randint(1000, 9999)}!"
+        raw_password = secrets.token_urlsafe(24)
         user = {
             "username": uname,
             "display_name": f"{prenom.capitalize()} {nom.upper()}",
@@ -929,30 +948,39 @@ def unlock_all_machines(
 @app.post("/api/v1/control/reset-password")
 def reset_password(
     req: ResetPasswordRequest,
+    request: Request,
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    from admin_routes import _require_permission
+    from admin_routes import LOGIN_RATE_LIMITER, _require_permission
+    from sessions import ensure_nas_user_home, validate_system_username
+
+    client_ip = request.client.host if request.client else "unknown"
+    LOGIN_RATE_LIMITER.check_allowed(client_ip, req.username)
     actor = _require_permission(authorization, "users.manage")["username"]
-    target = req.username.strip().lower()
+    try:
+        target = validate_system_username(req.username)
+    except ValueError as exc:
+        LOGIN_RATE_LIMITER.record_failure(client_ip, req.username)
+        raise HTTPException(status_code=400, detail=str(exc))
     user = get_user(db, target)
     if not user:
+        LOGIN_RATE_LIMITER.record_failure(client_ip, target)
         raise HTTPException(status_code=404, detail="Utilisateur inconnu")
     if user.is_supreme and actor.lower() != target:
         raise HTTPException(
             status_code=403,
             detail="Le mot de passe de l'administrateur suprême ne peut être modifié que par lui-même.",
         )
-    new_pwd = (req.new_password or "").strip() or f"Pass{datetime.datetime.now().strftime('%M%S')}!"
+    new_pwd = (req.new_password or "").strip() or secrets.token_urlsafe(24)
     update_db_user(db, target, {"password_hash": hash_password(new_pwd)})
     try:
         db.commit()
     except Exception:
         db.rollback()
         raise
-    from sessions import ensure_nas_user_home
     ensure_nas_user_home(user.username, new_pwd)
-    return {"success": True, "username": user.username, "new_password": new_pwd}
+    return {"success": True, "username": user.username, "new_password": new_pwd, "must_change_password": True}
 
 @app.post("/api/v1/enroll/generate-otp", response_model=OtpGenerationResponse)
 def generate_otp(req: OtpGenerationRequest, db: Session = Depends(get_db)):
@@ -971,9 +999,19 @@ def generate_otp(req: OtpGenerationRequest, db: Session = Depends(get_db)):
     return OtpGenerationResponse(otp_code=otp.code, expires_at=otp.expires_at.isoformat(), room_id=otp.room_id)
 
 @app.post("/api/v1/enroll/validate-otp", response_model=MachineEnrollmentResponse)
-def validate_enrollment(req: MachineEnrollmentRequest, db: Session = Depends(get_db)):
+def validate_enrollment(req: MachineEnrollmentRequest, request: Request, db: Session = Depends(get_db)):
+    from admin_routes import _RateLimiter
+    global _OTP_RATE_LIMITER
+    try:
+        limiter = _OTP_RATE_LIMITER
+    except NameError:
+        _OTP_RATE_LIMITER = _RateLimiter(max_attempts=5, window_seconds=60, lock_seconds=300)
+        limiter = _OTP_RATE_LIMITER
+    client_ip = request.client.host if request.client else "unknown"
+    limiter.check_allowed(client_ip, "otp")
     otp = get_otp(db, req.otp_code)
     if otp is None or otp.used:
+        limiter.record_failure(client_ip, "otp")
         raise HTTPException(status_code=400, detail="Code OTP d'enrôlement invalide ou expiré")
     
     room_id = req.room_id
@@ -997,7 +1035,9 @@ def validate_enrollment(req: MachineEnrollmentRequest, db: Session = Depends(get
     room_profile = ROOM_CATALOG[room_id]["profile"]
     if not validate_otp(db, req.otp_code, otp.room_id):
         db.rollback()
+        limiter.record_failure(client_ip, "otp")
         raise HTTPException(status_code=400, detail="Code OTP d'enrôlement déjà utilisé ou expiré")
+    limiter.reset(client_ip, "otp")
     record = enroll_machine(db, {
         "hostname": hostname,
         "room_id": room_id,
@@ -1098,8 +1138,8 @@ d-i partman/confirm_nooverwrite boolean true
 d-i passwd/root-login boolean false
 d-i passwd/user-fullname string Administrateur LyuX
 d-i passwd/username string lyux-admin
-d-i passwd/user-password password LyuxAdmin2026!
-d-i passwd/user-password-again password LyuxAdmin2026!
+d-i passwd/user-password password @@LYUX_ADMIN_PASSWORD@@
+d-i passwd/user-password-again password @@LYUX_ADMIN_PASSWORD@@
 d-i user-setup/allow-password-weak boolean true
 d-i user-setup/encrypt-home boolean false
 tasksel tasksel/first multiselect kde-desktop, standard
@@ -1117,15 +1157,26 @@ def root_redirect(request: Request):
     """
     Redirection automatique vers l'interface unique LyuX Administration (Port 8087 / admin.lyux.lan)
     """
-    host = request.headers.get("host", "localhost").split(":")[0]
-    admin_url = "http://admin.lyux.lan" if host == "api.lyux.lan" else f"http://{host}:8087/"
-    html = f"""<!DOCTYPE html>
+    raw_host = (request.headers.get("host", "localhost") or "localhost").split(":")[0].strip().lower()
+    allowed_hosts = {
+        "localhost",
+        "127.0.0.1",
+        settings.LYUX_DOMAIN.lower(),
+        f"api.{settings.LYUX_DOMAIN.lower()}",
+        f"admin.{settings.LYUX_DOMAIN.lower()}",
+    }
+    if raw_host not in allowed_hosts:
+        raise HTTPException(status_code=400, detail="En-tête Host non autorisé")
+    admin_url = f"https://admin.{settings.LYUX_DOMAIN}/" if raw_host == f"api.{settings.LYUX_DOMAIN.lower()}" else f"http://{raw_host}:8087/"
+    safe_url_html = html.escape(admin_url, quote=True)
+    safe_url_js = json.dumps(admin_url)
+    html_body = f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="refresh" content="0; url={admin_url}">
+    <meta http-equiv="refresh" content="0; url={safe_url_html}">
     <title>Redirection vers LyuX Administration</title>
-    <script>window.location.href = "{admin_url}";</script>
+    <script>window.location.href = {safe_url_js};</script>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0b0f19; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }}
         .card {{ background: #1e293b; padding: 2.5rem; border-radius: 1rem; border: 1px solid #334155; text-align: center; max-width: 480px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5); }}
@@ -1139,11 +1190,15 @@ def root_redirect(request: Request):
     <div class="card">
         <h1>🐧 LyuX Administration</h1>
         <p>L'interface d'administration centralisée est accessible sur <strong>admin.lyux.lan</strong> (port <strong>8087</strong>).</p>
-        <a href="{admin_url}">Accéder à LyuX Administration (Port 8087) &rarr;</a>
+        <a href="{safe_url_html}">Accéder à LyuX Administration (Port 8087) &rarr;</a>
     </div>
 </body>
 </html>"""
-    return HTMLResponse(content=html, status_code=200)
+    return HTMLResponse(
+        content=html_body,
+        status_code=200,
+        headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"},
+    )
 
 @app.get("/api/v1/auth/sync")
 def get_auth_sync(authorization: Optional[str] = Header(default=None)):

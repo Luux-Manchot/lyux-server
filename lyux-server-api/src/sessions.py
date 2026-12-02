@@ -5,6 +5,7 @@ et de l'emplacement permanent du home NAS (/srv/samba/homes/<uid>).
 
 import datetime
 import hashlib
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
@@ -259,6 +260,23 @@ def get_session_state_db(db: Session) -> Dict[str, Any]:
     return {"active_sessions": active_sessions, "session_sync": session_sync}
 
 
+_SAFE_USERNAME_RE = re.compile(r"^[a-z0-9._-]{1,64}$")
+
+
+def validate_system_username(username: str) -> str:
+    """Valide strictement un nom d'utilisateur avant tout appel système ou chemin NAS."""
+    raw = (username or "").strip().lower()
+    if (
+        not raw
+        or raw.startswith("-")
+        or ".." in raw
+        or any(ch in raw for ch in ("/", "\\", ":", "\n", "\r", "\0"))
+        or not _SAFE_USERNAME_RE.match(raw)
+    ):
+        raise ValueError("Nom d'utilisateur invalide.")
+    return raw
+
+
 def ensure_nas_user_home(username: str, password: Optional[str] = None) -> Dict[str, Any]:
     """
     Crée le dossier personnel permanent /srv/samba/homes/<uid> sur le serveur NAS
@@ -269,22 +287,27 @@ def ensure_nas_user_home(username: str, password: Optional[str] = None) -> Dict[
     import subprocess
     from pathlib import Path
 
-    uid = (username or "").strip().lower()
-    if not uid:
-        return {"created": False}
+    uid = validate_system_username(username)
 
     nas_root = Path(os.getenv("LYUX_NAS_ROOT", NAS_BASE))
+    homes_root = nas_root / "homes"
+    home_dir = homes_root / uid
     if os.name != "posix" or not nas_root.exists():
         return {"created": False, "path": f"{NAS_BASE}/homes/{uid}", "mode": "simulated"}
 
-    home_dir = nas_root / "homes" / uid
+    resolved_homes = homes_root.resolve()
+    resolved_home = home_dir.resolve()
+    if not resolved_home.is_relative_to(resolved_homes) or resolved_home == resolved_homes:
+        raise ValueError("Chemin personnel hors du répertoire homes autorisé.")
+
     for sub in ("Documents", "Bureau", "Projets", ".config"):
-        (home_dir / sub).mkdir(parents=True, exist_ok=True)
+        (resolved_home / sub).mkdir(parents=True, exist_ok=True)
 
     if password and os.geteuid() == 0:
-        subprocess.run(["useradd", "-M", "-d", f"/home/{uid}", "-s", "/bin/bash", uid], check=False)
+        subprocess.run(["useradd", "-M", "-d", f"/home/{uid}", "-s", "/bin/bash", "--", uid], check=False)
         subprocess.run(["chpasswd"], input=f"{uid}:{password}\n", text=True, check=False)
+        subprocess.run(["chage", "-d", "0", "--", uid], check=False)
         subprocess.run(["smbpasswd", "-a", "-s", uid], input=f"{password}\n{password}\n", text=True, check=False)
-        subprocess.run(["chown", "-R", f"{uid}:{uid}", str(home_dir)], check=False)
+        subprocess.run(["chown", "-R", f"{uid}:{uid}", "--", str(resolved_home)], check=False)
 
-    return {"created": True, "path": str(home_dir), "mode": "posix"}
+    return {"created": True, "path": str(resolved_home), "mode": "posix"}

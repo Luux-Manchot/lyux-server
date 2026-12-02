@@ -5,12 +5,14 @@ import hmac
 import json
 import os
 import re
+import secrets
 import socket
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -298,6 +300,66 @@ def _sign_token(payload: Dict[str, Any]) -> str:
     return f"{b64}.{sig}"
 
 
+_TOKEN_REVOCATION_LOCK = threading.Lock()
+_REVOKED_JTIS: set[str] = set()
+_USER_TOKEN_MIN_IAT: Dict[str, float] = {}
+
+
+class _RateLimiter:
+    """Limiteur de débit en mémoire par clé (IP, identifiant) avec verrouillage temporaire."""
+
+    def __init__(self, max_attempts: int = 8, window_seconds: int = 60, lock_seconds: int = 120) -> None:
+        self.max_attempts = max_attempts
+        self.window_seconds = window_seconds
+        self.lock_seconds = lock_seconds
+        self._lock = threading.Lock()
+        self._attempts: Dict[str, List[float]] = {}
+        self._locked_until: Dict[str, float] = {}
+
+    def _prune(self, key: str, now: float) -> List[float]:
+        cutoff = now - self.window_seconds
+        entries = [t for t in self._attempts.get(key, []) if t >= cutoff]
+        self._attempts[key] = entries
+        return entries
+
+    def check_allowed(self, ip: str, subject: str = "") -> None:
+        key = f"{ip or 'unknown'}:{(subject or '').strip().lower()}"
+        now = time.monotonic()
+        with self._lock:
+            until = self._locked_until.get(key, 0.0)
+            if now < until:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Trop de tentatives. Réessayez plus tard.",
+                )
+
+    def record_failure(self, ip: str, subject: str = "") -> None:
+        key = f"{ip or 'unknown'}:{(subject or '').strip().lower()}"
+        now = time.monotonic()
+        with self._lock:
+            entries = self._prune(key, now)
+            entries.append(now)
+            if len(entries) >= self.max_attempts:
+                self._locked_until[key] = now + self.lock_seconds
+
+    def reset(self, ip: str, subject: str = "") -> None:
+        key = f"{ip or 'unknown'}:{(subject or '').strip().lower()}"
+        with self._lock:
+            self._attempts.pop(key, None)
+            self._locked_until.pop(key, None)
+
+
+LOGIN_RATE_LIMITER = _RateLimiter(max_attempts=8, window_seconds=60, lock_seconds=120)
+
+
+def revoke_user_tokens(username: str) -> None:
+    uname = (username or "").strip().lower()
+    if not uname:
+        return
+    with _TOKEN_REVOCATION_LOCK:
+        _USER_TOKEN_MIN_IAT[uname] = time.time() + 1.0
+
+
 def _verify_token(token: str) -> Optional[Dict[str, Any]]:
     if not token or "." not in token:
         return None
@@ -310,6 +372,14 @@ def _verify_token(token: str) -> Optional[Dict[str, Any]]:
         payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
         if payload.get("exp", 0) < time.time():
             return None
+        sub = str(payload.get("sub") or "").strip().lower()
+        jti = str(payload.get("jti") or "")
+        iat = float(payload.get("iat", 0))
+        with _TOKEN_REVOCATION_LOCK:
+            if jti and jti in _REVOKED_JTIS:
+                return None
+            if sub and iat < _USER_TOKEN_MIN_IAT.get(sub, 0.0):
+                return None
         return payload
     except Exception:
         return None
@@ -506,19 +576,24 @@ def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload, db: Session = Dep
 # ------------------------------------------------------------------------------
 
 @router.post("/auth/login")
-def login(req: LoginRequest, db: Session = Depends(get_db)):
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     username = req.username.strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    LOGIN_RATE_LIMITER.check_allowed(client_ip, username)
     matched = crud.get_user(db, username)
     if matched is None or not verify_password(req.password, matched.password_hash):
+        LOGIN_RATE_LIMITER.record_failure(client_ip, username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Identifiant ou mot de passe incorrect.",
         )
     if matched.status == "disabled" or not matched.is_active:
+        LOGIN_RATE_LIMITER.record_failure(client_ip, username)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Compte désactivé.",
         )
+    LOGIN_RATE_LIMITER.reset(client_ip, username)
 
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     user_view = build_user_rbac_view(_user_to_dict(matched), roles_catalog, matrix)
@@ -526,6 +601,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     now = int(time.time())
     token = _sign_token({
         "sub": matched.username,
+        "jti": secrets.token_urlsafe(16),
         "role": user_view["effective_role"],
         "roles": user_view["roles"],
         "display_name": user_view["display_name"],
@@ -555,7 +631,13 @@ def auth_me(authorization: Optional[str] = Header(default=None)):
 
 
 @router.post("/auth/logout")
-def logout():
+def logout(authorization: Optional[str] = Header(default=None)):
+    token = _extract_bearer(authorization)
+    if token:
+        payload = _verify_token(token)
+        if payload and payload.get("jti"):
+            with _TOKEN_REVOCATION_LOCK:
+                _REVOKED_JTIS.add(str(payload["jti"]))
     return {"status": "ok"}
 
 
@@ -1013,14 +1095,19 @@ def client_nss_users(db: Session = Depends(get_db)):
 
 
 @router.post("/auth/desktop-login")
-def desktop_login(req: DesktopLoginPayload, db: Session = Depends(get_db)):
+def desktop_login(req: DesktopLoginPayload, request: Request, db: Session = Depends(get_db)):
     """Authentifie un utilisateur du lycée depuis SDDM/PAM sur un poste client."""
     uname = (req.username or "").strip().lower()
+    client_ip = request.client.host if request.client else "unknown"
+    LOGIN_RATE_LIMITER.check_allowed(client_ip, uname)
     user = crud.get_user(db, uname)
     if user is None or user.status == "disabled" or not user.is_active:
+        LOGIN_RATE_LIMITER.record_failure(client_ip, uname)
         raise HTTPException(status_code=401, detail="Utilisateur inconnu ou désactivé.")
     if not verify_password(req.password, user.password_hash):
+        LOGIN_RATE_LIMITER.record_failure(client_ip, uname)
         raise HTTPException(status_code=401, detail="Mot de passe incorrect.")
+    LOGIN_RATE_LIMITER.reset(client_ip, uname)
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     user_view = build_user_rbac_view(_user_to_dict(user), roles_catalog, matrix)
     allow_multi = bool(user_view.get("permissions", {}).get("sessions.multi", False))
@@ -1491,6 +1578,8 @@ def update_user(
     except Exception:
         db.rollback()
         raise
+    if "roles" in values or "role" in values or "status" in values:
+        revoke_user_tokens(target)
     return {"status": "updated", "user": build_user_rbac_view(_user_to_dict(updated), roles_catalog, matrix)}
 
 
@@ -1524,6 +1613,7 @@ def delete_user(
     try:
         crud.delete_user(db, target)
         db.commit()
+        revoke_user_tokens(target)
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Impossible de supprimer ce compte car il est lié à des tickets.")

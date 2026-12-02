@@ -91,7 +91,35 @@ def is_approved_artifact_url(url: str) -> bool:
         return False
     if any(ch in url for ch in _FORBIDDEN_SHELL_CHARS):
         return False
-    return any(url.startswith(prefix) for prefix in get_approved_sources())
+    from urllib.parse import urlsplit
+
+    parsed = urlsplit(url.strip())
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+
+    internal_http_hosts = {"lyux-server", "localhost", "127.0.0.1"}
+    if parsed.scheme == "http" and host not in internal_http_hosts:
+        return False
+
+    for src in get_approved_sources():
+        src_p = urlsplit(src.strip())
+        src_host = (src_p.hostname or "").lower()
+        if not src_host:
+            continue
+        src_port = src_p.port or (443 if src_p.scheme == "https" else 80)
+        if parsed.scheme != src_p.scheme or host != src_host or port != src_port:
+            continue
+        src_path = src_p.path.rstrip("/")
+        if src_path and not (parsed.path == src_path or parsed.path.startswith(src_path + "/")):
+            continue
+        return True
+    return False
 
 
 def canonical_manifest_bytes(manifest: Dict[str, Any]) -> bytes:
