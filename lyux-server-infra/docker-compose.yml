@@ -190,7 +190,7 @@ services:
       - LYUX_ENV=production
       - LYUX_DATA_DIR=/app/data
       - LYUX_FRESH_INSTALL=${LYUX_FRESH_INSTALL:-false}
-      - LYUX_AUTH_SECRET=${LYUX_AUTH_SECRET:-}
+      - LYUX_AUTH_SECRET=${LYUX_AUTH_SECRET:?LYUX_AUTH_SECRET obligatoire}
       - LYUX_DOMAIN=${LYUX_DOMAIN:-lyux.lan}
       - GLPI_API_URL=http://glpi/apirest.php
       - GLPI_USER_TOKEN=${GLPI_USER_TOKEN:?GLPI_USER_TOKEN obligatoire}

@@ -59,8 +59,17 @@ from sessions import (
 
 router = APIRouter(prefix="/api/v1", tags=["admin-ui"])
 
-# Clé de signature des jetons HMAC (surchargeable via LYUX_AUTH_SECRET en production)
-AUTH_SECRET = os.getenv("LYUX_AUTH_SECRET", "lyux-dev-secret-change-in-production").encode("utf-8")
+def _load_auth_secret() -> bytes:
+    """Charge LYUX_AUTH_SECRET en fail-fast (aucun secret par défaut toléré)."""
+    raw = (os.getenv("LYUX_AUTH_SECRET") or "").strip()
+    if not raw or raw == "lyux-dev-secret-change-in-production" or len(raw) < 16:
+        raise RuntimeError(
+            "LYUX_AUTH_SECRET manquant, faible (<16 caractères) ou égal à la valeur par défaut."
+        )
+    return raw.encode("utf-8")
+
+
+AUTH_SECRET = _load_auth_secret()
 TOKEN_TTL_SECONDS = int(os.getenv("LYUX_TOKEN_TTL", str(12 * 3600)))
 
 # Persistance légère sur le volume /app/data (ou ./data en local)
@@ -858,7 +867,7 @@ def get_releases():
 
 @router.post("/releases")
 def create_release(req: ReleaseCreatePayload, authorization: Optional[str] = Header(default=None)):
-    actor = _require_admin(authorization) if authorization else "admin"
+    actor = _require_admin(authorization)
     ok, res = _get_registry().create_draft(
         version=req.version,
         profile_id=req.profile_id,

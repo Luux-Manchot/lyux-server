@@ -52,6 +52,45 @@ app = FastAPI(
     description="API de Contrôle, d'Enrôlement et Tableau de Bord LyuX (Opération Manchot)"
 )
 
+_PUBLIC_EXACT_PATHS = frozenset({
+    "/",
+    "/health",
+    "/docs",
+    "/openapi.json",
+    "/redoc",
+    "/api/v1/auth/login",
+    "/api/v1/auth/desktop-login",
+    "/api/v1/auth/logout",
+    "/api/v1/enroll/roles",
+    "/api/v1/enroll/check-hostname",
+    "/api/v1/enroll/client-enroll",
+    "/api/v1/enroll/validate-otp",
+    "/api/v1/clients/storage-report",
+    "/api/v1/tickets",
+})
+_PUBLIC_PREFIX_PATHS = (
+    "/api/v1/enroll/status/",
+    "/api/v1/client/",
+    "/api/v1/apt-repo/",
+    "/api/v1/sessions/",
+)
+
+
+@app.middleware("http")
+async def enforce_write_auth_middleware(request: Request, call_next):
+    """Refuse toute requête d'écriture hors liste blanche publique sans jeton Bearer valide (401)."""
+    path = request.url.path
+    method = request.method.upper()
+    if method in ("POST", "PUT", "DELETE", "PATCH"):
+        is_public = path in _PUBLIC_EXACT_PATHS or any(path.startswith(p) for p in _PUBLIC_PREFIX_PATHS)
+        if not is_public:
+            from admin_routes import _require_auth
+            try:
+                _require_auth(request.headers.get("authorization"))
+            except HTTPException as exc:
+                return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    return await call_next(request)
+
 _cors_origins_env = os.getenv("LYUX_CORS_ORIGINS", "").strip()
 _cors_origins = (
     [o.strip() for o in _cors_origins_env.split(",") if o.strip()]
@@ -373,9 +412,8 @@ def create_user_endpoint(
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    if authorization:
-        from admin_routes import _require_permission
-        _require_permission(authorization, "users.manage")
+    from admin_routes import _require_permission
+    _require_permission(authorization, "users.manage")
     from sessions import ensure_nas_user_home, validate_system_username
     try:
         uname = validate_system_username(req.username)
@@ -742,10 +780,10 @@ def check_hostname(req: Dict[str, Any], db: Session = Depends(get_db)):
     return {"hostname": h_clean, "available": not exists}
 
 def _sign_enrollment_payload(payload: Dict[str, Any]) -> str:
-    import hashlib, hmac, json, os
-    secret = os.getenv("LYUX_AUTH_SECRET", "lyux-dev-secret-change-in-production").encode("utf-8")
+    import hashlib, hmac, json
+    from admin_routes import AUTH_SECRET
     raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    return hmac.new(secret, raw, hashlib.sha256).hexdigest()
+    return hmac.new(AUTH_SECRET, raw, hashlib.sha256).hexdigest()
 
 
 @app.get("/api/v1/enroll/roles")
@@ -876,8 +914,7 @@ def list_test_users(
 ):
     from admin_routes import _STATE, _require_permission
     from rbac import build_user_rbac_view, ensure_rbac_state
-    if authorization:
-        _require_permission(authorization, "users.view")
+    _require_permission(authorization, "users.view")
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     result = []
     for user in get_all_users(db):
@@ -908,9 +945,8 @@ def lock_room_control(
     authorization: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    if authorization:
-        from admin_routes import _require_permission
-        _require_permission(authorization, "parc.room_lock")
+    from admin_routes import _require_permission
+    _require_permission(authorization, "parc.room_lock")
     count = 0
     machines = get_machines(db, room_id=None if req.room_id == "*" else req.room_id)
     for machine in machines:
@@ -1140,7 +1176,7 @@ d-i passwd/user-fullname string Administrateur LyuX
 d-i passwd/username string lyux-admin
 d-i passwd/user-password password @@LYUX_ADMIN_PASSWORD@@
 d-i passwd/user-password-again password @@LYUX_ADMIN_PASSWORD@@
-d-i user-setup/allow-password-weak boolean true
+d-i user-setup/allow-password-weak boolean false
 d-i user-setup/encrypt-home boolean false
 tasksel tasksel/first multiselect kde-desktop, standard
 d-i pkgsel/include string kde-plasma-desktop sddm cifs-utils libpam-mount sssd firefox-esr libreoffice python3-pyqt6 sudo curl git
