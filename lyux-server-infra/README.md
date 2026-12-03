@@ -84,3 +84,17 @@ Le script [`scripts/backup-321.sh`](scripts/backup-321.sh) automatise :
 2. La sauvegarde de l'annuaire LDAP (fichiers LDIF).
 3. La sauvegarde des répertoires de configuration `/etc` et Docker.
 4. L'export incrémental chiffré vers un NAS local et un dépôt hors-site.
+
+---
+
+## 🛠️ Commandes d'administration utiles (sur le serveur)
+
+| Commande | Rôle |
+|---|---|
+| `sudo lyux-update --channel beta` (ou `stable`) | Met à jour les images Docker de la pile (`docker compose pull && up -d`) et nettoie les anciennes images. |
+| `sudo systemctl status lyux-api` / `sudo systemctl restart lyux-api` | Vérifie ou redémarre l'API LyuX Control (`uvicorn` sur le port `8000`). |
+| `cd /opt/lyux/lyux-server-infra && sudo docker compose ps` | Affiche l'état des conteneurs (`traefik`, `glpi`, `lam`, `bor-server`, `supervision`, etc.). |
+| `sudo docker compose logs -f --tail 50 <service>` | Suit les journaux d'un conteneur en temps réel. |
+| `sudo /usr/local/bin/lyux-update-issue.sh` | Rafraîchit l'écran d'accueil console (`/etc/issue`) avec l'IP et les services actifs. |
+| `sudo BACKUP_ENCRYPTION_KEY=... ./scripts/backup-321.sh` | Lance une sauvegarde chiffrée AES-256 (GLPI + Samba + LDAP) dans `/srv/backups/daily/`. |
+| `sudo LAM_ADMIN_PASSWORD=... ./scripts/setup-lam.sh` | Génère le hash `{SSHA}` maître LAM et injecte la configuration dans le conteneur `lyux-lam`. |
