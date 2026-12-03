@@ -1,11 +1,115 @@
 import React, { useEffect, useState } from 'react'
 import { Badge, Button, FormField, Modal, Select } from '../../../components.jsx'
+import { Icon } from '../../../icons.jsx'
 import { api } from '../../../api/client.js'
 
 const SOURCES = [
   { value: 'Flathub', label: 'Flathub (Flatpak)' },
   { value: 'Dépôt Debian', label: 'Dépôt Debian (.deb)' },
   { value: 'Site officiel', label: 'Site officiel / autre' },
+]
+
+const SCHOOL_APPS = [
+  {
+    name: 'Regressi',
+    package: 'regressi',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Physique-Chimie',
+    description: 'Acquisition et traitement de données expérimentales pour le lycée.',
+    iconName: 'chartLine',
+  },
+  {
+    name: 'Pymecavideo',
+    package: 'pymecavideo',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Physique-Chimie',
+    description: 'Analyse cinématique de mouvements à partir de vidéos.',
+    iconName: 'video',
+  },
+  {
+    name: 'Thonny',
+    package: 'thonny',
+    source: 'Flathub',
+    format: 'Flatpak',
+    version: 'latest',
+    category: 'Programmation',
+    description: 'Environnement Python dédié à l’apprentissage du code.',
+    iconName: 'code',
+  },
+  {
+    name: 'Firefox',
+    package: 'firefox-esr',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Internet',
+    description: 'Navigateur web ESR pour les établissements scolaires.',
+    iconName: 'firefox',
+  },
+  {
+    name: 'LibreOffice',
+    package: 'libreoffice',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Bureautique',
+    description: 'Suite bureautique complète (Writer, Calc, Impress…).',
+    iconName: 'fileWord',
+  },
+  {
+    name: 'Inkscape',
+    package: 'inkscape',
+    source: 'Flathub',
+    format: 'Flatpak',
+    version: 'latest',
+    category: 'Graphisme',
+    description: 'Éditeur de graphisme vectoriel SVG.',
+    iconName: 'pencilRuler',
+  },
+  {
+    name: 'GIMP',
+    package: 'gimp',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Graphisme',
+    description: 'Traitement d’images et retouche photo.',
+    iconName: 'image',
+  },
+  {
+    name: 'VLC',
+    package: 'vlc',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Multimédia',
+    description: 'Lecteur multimédia polyvalent.',
+    iconName: 'playCircle',
+  },
+  {
+    name: 'GeoGebra',
+    package: 'geogebra',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Mathématiques',
+    description: 'Géométrie, algèbre et calcul littéral dynamiques.',
+    iconName: 'calculator',
+  },
+  {
+    name: 'Scratch',
+    package: 'scratch',
+    source: 'Dépôt Debian',
+    format: 'Paquet .deb',
+    version: 'latest',
+    category: 'Programmation',
+    description: 'Programmation visuelle par blocs pour les débutants.',
+    iconName: 'cat',
+  },
 ]
 
 export default function SoftwareModal({ open, onClose, notify, onAdd, categories = [] }) {
@@ -15,6 +119,10 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
   const [storeItems, setStoreItems] = useState([])
   const [loadingStore, setLoadingStore] = useState(false)
   const [selectedStoreApp, setSelectedStoreApp] = useState(null)
+  const [failedIconUrls, setFailedIconUrls] = useState(new Set())
+
+   const isFailed = (url) => url ? failedIconUrls.has(url) : false
+   const markFailed = (url) => setFailedIconUrls((prev) => new Set([...prev, url]))
 
   const initialForm = {
     name: '',
@@ -54,6 +162,24 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
     onClose()
   }
 
+  const addSchoolApp = (app) => {
+    onAdd({
+      name: app.name,
+      package: app.package,
+      category: app.category,
+      source: app.source,
+      format: app.format,
+      version: app.version,
+      description: app.description,
+      icon: app.iconName,
+      link: '',
+      target: 'Tous les postes',
+      allowedRoles: ['admin'],
+      launchArgs: '',
+    })
+    notify(`${app.name} ajouté au catalogue.`, 'success')
+  }
+
   const submit = () => {
     if (tab === 'store') {
       if (!selectedStoreApp) {
@@ -75,6 +201,11 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
         launchArgs: '',
       })
       close()
+      return
+    }
+
+    if (tab === 'school') {
+      notify('Cliquez sur « Ajouter » sur la fiche d’un logiciel scolaire.', 'info')
       return
     }
 
@@ -101,35 +232,21 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
       open={open}
       title="Store"
       onClose={close}
-      width="860px"
-      footer={
-        <>
-          <Button onClick={close}>Annuler</Button>
-          <Button variant="primary" icon="download" onClick={submit}>
-            Ajouter
-          </Button>
-        </>
-      }
+      width="1200px"
+      style={{ maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}
     >
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '14px' }}>
-        <Button size="sm" variant={tab === 'store' ? 'primary' : 'default'} onClick={() => setTab('store')}>
-          Explorer le Store (Flathub & APT)
-        </Button>
-        <Button size="sm" variant={tab === 'manual' ? 'primary' : 'default'} onClick={() => setTab('manual')}>
-          Ajout manuel (.deb / Flatpak)
-        </Button>
-      </div>
-
-      {tab === 'store' ? (
-        <div className="form-stack">
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <input
-              style={{ flex: 1 }}
-              value={storeQuery}
-              onChange={(e) => setStoreQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && runSearch(storeQuery, storeSource)}
-              placeholder="Rechercher une application…"
-            />
+      <div className="store-modal-body" style={{ display: 'flex', height: '520px', overflow: 'hidden' }}>
+        <aside className="store-sidebar">
+          <div style={{ padding: '12px', borderBottom: '1px solid var(--border)', background: 'var(--surface-3)' }}>
+            <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+              <input
+                style={{ flex: 1, padding: '6px 10px', border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-sm)', background: 'var(--surface)', color: 'var(--text)', fontSize: '12px' }}
+                value={storeQuery}
+                onChange={(e) => setStoreQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && runSearch(storeQuery, storeSource)}
+                placeholder="Rechercher…"
+              />
+            </div>
             <Select
               value={storeSource}
               onChange={(val) => {
@@ -141,88 +258,175 @@ export default function SoftwareModal({ open, onClose, notify, onAdd, categories
                 { value: 'flathub', label: 'Flathub' },
                 { value: 'apt', label: 'Debian APT' },
               ]}
+              style={{ width: '100%', fontSize: '11px' }}
             />
-            <Button icon="search" onClick={() => runSearch(storeQuery, storeSource)}>
-              {loadingStore ? 'Recherche…' : 'Rechercher'}
-            </Button>
           </div>
+          <div className="store-nav-item" onClick={() => setTab('store')} className={tab === 'store' ? 'active' : ''}>
+            <Icon name="search" size={14} style={{ marginRight: '8px', opacity: tab === 'store' ? 1 : 0.6 }} />
+            Explorer
+          </div>
+          <div className="store-nav-item" onClick={() => setTab('school')} className={tab === 'school' ? 'active' : ''}>
+            <Icon name="graduation" size={14} style={{ marginRight: '8px', opacity: tab === 'school' ? 1 : 0.6 }} />
+            Scolaire
+          </div>
+          <div style={{ marginTop: 'auto', padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
+            <div className="store-nav-item" onClick={() => setTab('manual')} className={tab === 'manual' ? 'active' : ''}>
+              <Icon name="plus" size={14} style={{ marginRight: '8px', opacity: tab === 'manual' ? 1 : 0.6 }} />
+              Ajout manuel (.deb / Flatpak)
+            </div>
+          </div>
+        </aside>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-              gap: '10px',
-              maxHeight: '450px',
-              overflowY: 'auto',
-              padding: '4px',
-            }}
-          >
-            {storeItems.map((item) => {
-              const isSel = selectedStoreApp?.id === item.id
-              return (
-                <button
-                  key={`${item.source}-${item.id}`}
-                  type="button"
-                  onClick={() => setSelectedStoreApp(item)}
-                  style={{
-                    textAlign: 'left',
-                    padding: '10px',
-                    borderRadius: '8px',
-                    border: isSel ? '2px solid var(--accent, #2563eb)' : '1px solid var(--border, #d1d5db)',
-                    background: isSel ? 'rgba(37, 99, 235, 0.08)' : 'var(--surface, #fff)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    gap: '10px',
-                    alignItems: 'flex-start',
-                  }}
-                >
-                  {item.icon ? (
-                    <img src={item.icon} alt="" style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'contain' }} />
-                  ) : (
-                    <span style={{ fontSize: '22px', lineHeight: '32px' }}>📦</span>
-                  )}
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', alignItems: 'center' }}>
-                      <strong style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {item.name}
-                      </strong>
-                      <Badge tone={item.format === 'Flatpak' ? 'info' : 'neutral'}>{item.format}</Badge>
+        <div className="store-content" style={{ flex: 1, overflowY: 'auto', padding: '10px', minWidth: 0 }}>
+          {tab === 'store' ? (
+            <div className="form-stack">
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+                  gap: '10px',
+                  minHeight: 0,
+                  padding: '4px',
+                }}
+              >
+                {storeItems.map((item) => {
+                  const isSel = selectedStoreApp?.id === item.id
+                  return (
+                    <button
+                      key={`${item.source}-${item.id}`}
+                      type="button"
+                      onClick={() => setSelectedStoreApp(item)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '10px',
+                        borderRadius: '8px',
+                        border: isSel ? '2px solid var(--accent, #2563eb)' : '1px solid var(--border, #d1d5db)',
+                        background: isSel ? 'rgba(37, 99, 235, 0.08)' : 'var(--surface, #fff)',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        gap: '10px',
+                        alignItems: 'flex-start',
+                      }}
+                    >
+                      {item.icon && !isFailed(item.icon) ? (
+                        <img src={item.icon} alt="" style={{ width: '32px', height: '32px', borderRadius: '6px', objectFit: 'contain' }} onError={(e) => markFailed(item.icon)} />
+                      ) : (
+                        <span style={{ fontSize: '22px', lineHeight: '32px' }}>📦</span>
+                      )}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', alignItems: 'center' }}>
+                          <strong style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.name}
+                          </strong>
+                          <Badge tone={item.format === 'Flatpak' ? 'info' : 'neutral'}>{item.format}</Badge>
+                        </div>
+                        <small style={{ display: 'block', color: '#6b7280', marginTop: '2px', fontSize: '11px' }}>
+                          {item.package}
+                        </small>
+                        <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#4b5563', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                          {item.description || 'Application disponible sur le dépôt.'}
+                        </p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : tab === 'school' ? (
+            <div className="form-stack">
+              <p style={{ margin: '0 0 10px', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+                Sélectionnez un logiciel éducatif pré-configuré et cliquez sur « Ajouter ».
+              </p>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
+                  gap: '12px',
+                  minHeight: 0,
+                  padding: '4px',
+                }}
+              >
+                {SCHOOL_APPS.map((app) => (
+                  <div
+                    key={app.package}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: '8px',
+                      background: 'var(--surface)',
+                      padding: '12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <Icon name={app.iconName} size={24} style={{ opacity: 0.85 }} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                        <strong style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
+                          {app.name}
+                        </strong>
+                        <small style={{ color: 'var(--text-muted)', fontSize: '10.5px', display: 'block' }}>{app.package}</small>
+                      </div>
+                      <Badge tone={app.format === 'Flatpak' ? 'info' : 'neutral'} style={{ fontSize: '10px' }}>{app.format}</Badge>
                     </div>
-                    <small style={{ display: 'block', color: '#6b7280', marginTop: '2px', fontSize: '11px' }}>
-                      {item.package}
-                    </small>
-                    <p style={{ margin: '4px 0 0', fontSize: '12px', color: '#4b5563', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                      {item.description || 'Application disponible sur le dépôt.'}
+                    <p style={{ margin: '0', fontSize: '11px', color: 'var(--text-muted)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                      {app.description}
                     </p>
+                    <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
+                      <Button size="sm" variant="primary" icon="plus" onClick={() => addSchoolApp(app)}>
+                        Ajouter
+                      </Button>
+                    </div>
                   </div>
-                </button>
-              )
-            })}
-          </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="form-stack">
+              <FormField label="Nom de l’application">
+                <input value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="Ex. Inkscape" />
+              </FormField>
+              <FormField label="Identifiant paquet (.deb ou Flatpak ID)" hint="Ex. inkscape ou org.inkscape.Inkscape">
+                <input value={form.package} onChange={(event) => update('package', event.target.value)} placeholder="Ex. inkscape" />
+              </FormField>
+              <FormField label="Source">
+                <Select value={form.source} onChange={(value) => update('source', value)} options={SOURCES} />
+              </FormField>
+              <FormField label="Catégorie">
+                <Select
+                  value={form.category}
+                  onChange={(value) => update('category', value)}
+                  options={categories.map((item) => ({ value: item, label: item }))}
+                />
+              </FormField>
+              <FormField label="Lien du logiciel">
+                <input type="url" value={form.link} onChange={(event) => update('link', event.target.value)} placeholder="https://exemple.fr/logiciel" />
+              </FormField>
+              <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'flex-end' }}>
+                <Button variant="primary" icon="download" onClick={submit}>
+                  Ajouter
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
-      ) : (
-        <div className="form-stack">
-          <FormField label="Nom de l’application">
-            <input value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="Ex. Inkscape" />
-          </FormField>
-          <FormField label="Identifiant paquet (.deb ou Flatpak ID)" hint="Ex. inkscape ou org.inkscape.Inkscape">
-            <input value={form.package} onChange={(event) => update('package', event.target.value)} placeholder="Ex. inkscape" />
-          </FormField>
-          <FormField label="Source">
-            <Select value={form.source} onChange={(value) => update('source', value)} options={SOURCES} />
-          </FormField>
-          <FormField label="Catégorie">
-            <Select
-              value={form.category}
-              onChange={(value) => update('category', value)}
-              options={categories.map((item) => ({ value: item, label: item }))}
-            />
-          </FormField>
-          <FormField label="Lien du logiciel">
-            <input type="url" value={form.link} onChange={(event) => update('link', event.target.value)} placeholder="https://exemple.fr/logiciel" />
-          </FormField>
-        </div>
-      )}
+      </div>
+
+      <div className="store-modal-footer">
+        <Button onClick={close}>Annuler</Button>
+        {tab === 'store' && selectedStoreApp && (
+          <Button variant="primary" icon="download" onClick={submit}>
+            Ajouter
+          </Button>
+        )}
+        {tab === 'school' && (
+          <Button variant="primary" icon="download" onClick={() => {
+            notify('Cliquez sur « Ajouter » sur la fiche d’un logiciel scolaire.', 'info')
+          }}>
+            Ajouter
+          </Button>
+        )}
+      </div>
     </Modal>
   )
 }

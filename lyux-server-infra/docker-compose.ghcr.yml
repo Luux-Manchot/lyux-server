@@ -1,0 +1,14 @@
+# Override Docker Compose pour utiliser les images pré-compilées sur GHCR
+# Usage : docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull && up -d
+services:
+  lyux-api:
+    image: ghcr.io/luux-manchot/lyux-api:${LYUX_CHANNEL:-beta}
+
+  lyux-hub:
+    image: ghcr.io/luux-manchot/lyux-hub:${LYUX_CHANNEL:-beta}
+
+  lyux-admin-ui:
+    image: ghcr.io/luux-manchot/lyux-admin-ui:${LYUX_CHANNEL:-beta}
+
+  bor-server:
+    image: ghcr.io/luux-manchot/lyux-bor-server:${LYUX_CHANNEL:-beta}

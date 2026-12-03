@@ -4,7 +4,7 @@ from typing import Optional, List, Dict, Any
 class OtpGenerationRequest(BaseModel):
     admin_user: str
     room_id: str
-    validity_minutes: int = 30
+    validity_minutes: int = Field(default=30, ge=1, le=120)
 
 class OtpGenerationResponse(BaseModel):
     otp_code: str
@@ -12,7 +12,7 @@ class OtpGenerationResponse(BaseModel):
     room_id: str
 
 class MachineEnrollmentRequest(BaseModel):
-    otp_code: str
+    otp_code: str = Field(..., min_length=6, max_length=64)
     room_id: str
     mac_address: str
     serial_number: Optional[str] = None

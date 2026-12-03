@@ -60,6 +60,14 @@ export async function apiRequest(path, options = {}) {
 }
 
 export const api = {
+  // Bootstrap (First-Run)
+  bootstrapStatus: () => apiRequest('/api/v1/bootstrap/status'),
+  createSupremeAdmin: (payload) =>
+    apiRequest('/api/v1/bootstrap/supreme-admin', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   // Auth
   login: (username, password) =>
     apiRequest('/api/v1/auth/login', {
@@ -159,6 +167,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, new_password: newPassword }),
     }),
+  getSessions: () => apiRequest('/api/v1/sessions/active'),
   getClasses: () => apiRequest('/api/v1/classes'),
   createClass: (payload) =>
     apiRequest('/api/v1/classes', {

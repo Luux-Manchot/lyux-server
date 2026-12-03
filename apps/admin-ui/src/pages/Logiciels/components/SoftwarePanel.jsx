@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Badge, Button, Card, EmptyState, Select, Toolbar } from '../../../components.jsx'
+import { Icon } from '../../../icons.jsx'
 import SoftwareInfo from './SoftwareInfo.jsx'
 
 export default function SoftwarePanel({ notify, search, onSearch, category, onCategoryChange, categories, rows, focusId, onUpdated, onDeleted, onAddApp }) {
@@ -28,7 +29,7 @@ export default function SoftwarePanel({ notify, search, onSearch, category, onCa
           {rows.length === 0 ? <EmptyState icon="package" title="Aucun logiciel" description="Aucun logiciel n'est encore configuré." compact /> : rows.map((app) => (
             <button className={`software-item ${app.id === selectedApp?.id ? 'selected' : ''}`} key={app.id} onClick={() => setSelectedId(app.id)}>
               <div className="software-item-icon">
-                {app.icon ? (app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <span>{app.icon}</span>) : <span>📦</span>}
+                {app.icon ? (app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <Icon name={app.icon} size={20} />) : <span>📦</span>}
               </div>
               <div className="software-item-meta">
                 <strong>{app.name}</strong>
@@ -36,6 +37,9 @@ export default function SoftwarePanel({ notify, search, onSearch, category, onCa
                 {app.description && <span className="software-item-desc">{app.description}</span>}
               </div>
               <Badge tone={app.status === 'deployed' ? 'success' : app.status === 'pending' ? 'warning' : 'neutral'} dot>{app.status === 'deployed' ? 'Déployé' : app.status === 'pending' ? 'En attente' : 'Brouillon'}</Badge>
+              <button type="button" className={`software-item-toggle ${app.enabled !== false ? 'on' : 'off'}`} onClick={(e) => { e.stopPropagation(); onUpdated({ id: app.id, enabled: !app.enabled }) }}>
+                <Icon name="power" size={11} />
+              </button>
             </button>
           ))}
         </div>

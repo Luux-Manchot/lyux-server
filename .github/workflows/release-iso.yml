@@ -1,0 +1,126 @@
+name: Release Server ISO
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (ex: 0.1.0-beta.1)'
+        required: true
+        default: '0.1.0-beta.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      # Le build-server-iso.sh s'attend à trouver lyux-server/ et os-builder/
+      # côte à côte (structure du monorepo local).
+      # On reconstitue cette structure dans le runner.
+      - name: Checkout lyux-server
+        uses: actions/checkout@v4
+        with:
+          path: lyux-server
+
+      - name: Checkout lyux-os-builder
+        uses: actions/checkout@v4
+        with:
+          repository: Luux-Manchot/lyux-os-builder
+          ref: dev
+          path: os-builder
+
+      - name: Determine version & prerelease flag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            RAW_VER="${GITHUB_REF_NAME#v}"
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
+            RAW_VER="${{ github.event.inputs.version }}"
+            TAG_NAME="v${RAW_VER}"
+          fi
+          IS_PRE="false"
+          if [[ "$RAW_VER" == *-* ]]; then
+            IS_PRE="true"
+          fi
+          echo "raw_ver=${RAW_VER}"   >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
+
+      - name: Install build dependencies
+        run: sudo apt-get install -y xorriso isolinux syslinux-common curl
+
+      - name: Cache Debian netinst ISO
+        uses: actions/cache@v4
+        with:
+          path: /var/tmp/debian-netinst-13.8.0.iso
+          key: debian-13.8.0-netinst-amd64
+
+      - name: Build LyuX Server ISO
+        env:
+          LYUX_DEBIAN_ISO: /var/tmp/debian-netinst-13.8.0.iso
+        run: |
+          # REPO_ROOT = répertoire courant du runner (contient lyux-server/ et os-builder/)
+          chmod +x os-builder/lyux-iso-builder/build-server-iso.sh
+          bash os-builder/lyux-iso-builder/build-server-iso.sh
+          # Renomme avec la version dans le nom de fichier
+          ISO_SRC="lyux-server/build/lyux-server-appliance-latest.iso"
+          ISO_DEST="lyux-server-appliance-v${{ steps.meta.outputs.raw_ver }}.iso"
+          mv "$ISO_SRC" "$ISO_DEST"
+
+      - name: Generate releases.json manifest
+        run: |
+          TAG="${{ steps.meta.outputs.tag_name }}"
+          RAW_VER="${{ steps.meta.outputs.raw_ver }}"
+          IS_PRE="${{ steps.meta.outputs.is_prerelease }}"
+          DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          REPO="Luux-Manchot/lyux-server"
+          BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
+
+          if [[ "$IS_PRE" == "true" ]]; then
+            CHANNEL="beta"
+          else
+            CHANNEL="stable"
+          fi
+
+          DEB_VER="${RAW_VER//-/\~}"
+
+          cat > releases.json <<EOF
+          {
+            "version": "${RAW_VER}",
+            "tag": "${TAG}",
+            "channel": "${CHANNEL}",
+            "date": "${DATE}",
+            "prerelease": ${IS_PRE},
+            "iso": {
+              "filename": "lyux-server-appliance-v${RAW_VER}.iso",
+              "url": "${BASE_URL}/lyux-server-appliance-v${RAW_VER}.iso"
+            },
+            "deb": {
+              "filename": "lyux-server-host_${DEB_VER}_all.deb",
+              "url": "${BASE_URL}/lyux-server-host_${DEB_VER}_all.deb"
+            },
+            "containers": {
+              "registry": "ghcr.io/luux-manchot",
+              "tag": "${TAG}",
+              "channel_tag": "${CHANNEL}",
+              "images": ["lyux-api", "lyux-admin-ui", "lyux-hub", "lyux-bor-server"]
+            },
+            "changelog_url": "https://github.com/${REPO}/releases/tag/${TAG}"
+          }
+          EOF
+          # Formatage propre
+          python3 -c "import json,sys; d=json.load(open('releases.json')); json.dump(d, open('releases.json','w'), indent=2, ensure_ascii=False)"
+
+      - name: Attach ISO + releases.json to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          prerelease: ${{ steps.meta.outputs.is_prerelease }}
+          files: |
+            lyux-server-appliance-v${{ steps.meta.outputs.raw_ver }}.iso
+            releases.json

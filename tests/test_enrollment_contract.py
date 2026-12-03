@@ -4,6 +4,9 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 ROOT = Path(__file__).resolve().parents[2]
 API_MAIN = ROOT / "lyux-server" / "lyux-server-api" / "src" / "main.py"
@@ -12,19 +15,33 @@ spec = importlib.util.spec_from_file_location("contract_api_main", str(API_MAIN)
 api_main = importlib.util.module_from_spec(spec)
 sys.path.insert(0, str(API_MAIN.parent))
 spec.loader.exec_module(api_main)
+from database import Base, get_db  # noqa: E402
 
 client = TestClient(api_main.app)
 
 
 @pytest.fixture(autouse=True)
 def reset_api_state():
-    orig_machines = dict(api_main.ENROLLED_MACHINES)
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+
+    def override_get_db():
+        with Session(engine) as session:
+            yield session
+
+    api_main.app.dependency_overrides[get_db] = override_get_db
     orig_enabled = api_main.SYSTEM_SETTINGS.get("enrollment_enabled", True)
     api_main.SYSTEM_SETTINGS["enrollment_enabled"] = True
-    yield
-    api_main.ENROLLED_MACHINES.clear()
-    api_main.ENROLLED_MACHINES.update(orig_machines)
-    api_main.SYSTEM_SETTINGS["enrollment_enabled"] = orig_enabled
+    try:
+        yield
+    finally:
+        api_main.app.dependency_overrides.pop(get_db, None)
+        api_main.SYSTEM_SETTINGS["enrollment_enabled"] = orig_enabled
+        engine.dispose()
 
 
 def test_health_exposes_api_version():
@@ -98,3 +115,61 @@ def test_client_enroll_idempotence_and_status_lookup():
     assert st.status_code == 200
     assert st.json()["enrolled"] is True
     assert st.json()["signature"] == d1["signature"]
+
+
+def test_legacy_otp_enrollment_persists_machine_and_consumes_code():
+    generated = client.post("/api/v1/enroll/generate-otp", json={
+        "admin_user": "admin",
+        "room_id": "C14",
+        "validity_minutes": 10,
+    })
+    assert generated.status_code == 200, generated.text
+    code = generated.json()["otp_code"]
+
+    payload = {
+        "otp_code": code,
+        "room_id": "C14",
+        "mac_address": "aa:bb:cc:dd:ee:41",
+        "serial_number": "SERIAL-41",
+        "cpu_info": "Test CPU",
+        "ram_mb": 8192,
+        "is_teacher_pc": False,
+    }
+    enrolled = client.post("/api/v1/enroll/validate-otp", json=payload)
+    assert enrolled.status_code == 200, enrolled.text
+    hostname = enrolled.json()["hostname"]
+
+    machines = client.get("/api/v1/machines").json()
+    assert any(machine["hostname"] == hostname and machine["mac_address"] == payload["mac_address"] for machine in machines)
+
+    replay = client.post("/api/v1/enroll/validate-otp", json=payload)
+    assert replay.status_code == 400
+
+
+def test_ticket_route_persists_valid_user_and_machine_references():
+    user_response = client.post("/api/v1/users/create", json={
+        "username": "ticket.author",
+        "first_name": "Ticket",
+        "last_name": "Author",
+        "role": "eleve",
+        "password": "TestPassword!",
+    })
+    assert user_response.status_code == 200, user_response.text
+
+    machine_response = client.post("/api/v1/parc/enroll", json={
+        "hostname": "ticket-pc-01",
+        "building_id": "BAT-C",
+        "room_id": "C14",
+        "mac_address": "aa:bb:cc:dd:ee:42",
+        "role": "eleve",
+    })
+    assert machine_response.status_code == 200, machine_response.text
+
+    ticket_response = client.post("/api/v1/tickets", json={
+        "title": "Écran à vérifier",
+        "category": "hardware",
+        "description": "Écran de test",
+        "hostname": "ticket-pc-01",
+        "username": "ticket.author",
+    })
+    assert ticket_response.status_code == 200, ticket_response.text

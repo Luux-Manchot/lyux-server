@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Badge, Button, KeyValue } from '../../../components.jsx'
 import { Icon } from '../../../icons.jsx'
 import { api } from '../../../api/client.js'
@@ -8,6 +8,14 @@ const STATUS = {
   pending: { label: 'En attente', tone: 'warning' },
   draft: { label: 'Brouillon', tone: 'neutral' },
 }
+
+const AVAILABLE_ROLES = [
+  { id: 'eleve', label: 'Élèves' },
+  { id: 'prof', label: 'Enseignants' },
+  { id: 'viesco', label: 'Vie scolaire' },
+  { id: 'administration', label: 'Administration' },
+  { id: 'admin', label: 'Admins' },
+]
 
 export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
   if (!app) {
@@ -20,6 +28,8 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
     )
   }
 
+  const [currentRoles, setCurrentRoles] = useState(app.allowed_roles || ['admin'])
+
   const handleDelete = async () => {
     try {
       await api.deleteApp(app.id)
@@ -30,6 +40,30 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
     }
   }
 
+  const toggleEnabled = async () => {
+    try {
+      const res = await api.updateApp(app.id, { enabled: !app.enabled })
+      if (onUpdated && res?.app) onUpdated(res.app)
+      notify(`${app.name} ${app.enabled ? 'désactivé' : 'activé'}.`, 'info')
+    } catch (err) {
+      notify(err.message || 'Erreur lors du changement d’état.', 'danger')
+    }
+  }
+
+  const toggleRole = async (roleId) => {
+    const next = currentRoles.includes(roleId)
+      ? currentRoles.filter((r) => r !== roleId)
+      : [...currentRoles, roleId]
+    setCurrentRoles(next)
+    try {
+      const res = await api.updateApp(app.id, { allowed_roles: next })
+      if (onUpdated && res?.app) onUpdated(res.app)
+      notify(`Rôles mis à jour pour ${app.name}.`, 'success')
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la mise à jour des rôles.', 'danger')
+    }
+  }
+
   const status = STATUS[app.status] || STATUS.draft
 
   return (
@@ -37,7 +71,7 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
       <div className="software-info-head">
         {app.icon && (
           <span className="software-info-app-icon">
-            {app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <span>{app.icon}</span>}
+            {app.icon.startsWith('http') ? <img src={app.icon} alt="" /> : <Icon name={app.icon} size={24} />}
           </span>
         )}
         <div className="software-info-meta">
@@ -52,6 +86,9 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
             {app.format && app.format !== '—' && <span className="format">{app.format}</span>}
             {!app.source && !app.format && <span className="muted">Provenance inconnue</span>}
           </div>
+          <button type="button" className={`software-info-toggle ${app.enabled !== false ? 'on' : 'off'}`} onClick={toggleEnabled}>
+            <Icon name="power" size={12} /> {app.enabled !== false ? 'Activé' : 'Désactivé'}
+          </button>
         </div>
       </div>
 
@@ -73,6 +110,20 @@ export default function SoftwareInfo({ app, notify, onUpdated, onDeleted }) {
             ? <span className="mono software-args" title={app.launchArgs || app.launch_args}>{app.launchArgs || app.launch_args}</span>
             : <span className="muted">Aucun argument</span>}
         />
+      </div>
+
+      <h4 className="software-info-heading">Rôles autorisés à exécuter</h4>
+      <div className="software-info-roles">
+        {AVAILABLE_ROLES.map((r) => (
+          <label key={r.id} className="software-info-role">
+            <input
+              type="checkbox"
+              checked={currentRoles.includes(r.id)}
+              onChange={() => toggleRole(r.id)}
+            />
+            <span>{r.label}</span>
+          </label>
+        ))}
       </div>
 
       {app.notes && (

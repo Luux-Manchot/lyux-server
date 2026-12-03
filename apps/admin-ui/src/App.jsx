@@ -11,6 +11,7 @@ import ParcSalle from './pages/ParcSalle/index.jsx'
 
 import Paquets from './pages/Paquets/index.jsx'
 import Utilisateurs from './pages/Utilisateurs/index.jsx'
+import Classes from './pages/Classes/index.jsx'
 import Logiciels from './pages/Logiciels/index.jsx'
 import Profils from './pages/Profils/index.jsx'
 import Identite from './pages/Identite/index.jsx'
@@ -18,6 +19,7 @@ import Integrations from './pages/Integrations/index.jsx'
 import Reglages from './pages/Reglages/index.jsx'
 import Setup from './pages/Setup/index.jsx'
 import Login from './pages/Login/index.jsx'
+import Onboarding from './pages/Onboarding/index.jsx'
 import { api, getToken, setToken } from './api/client.js'
 
 // Navigation restructurée : séparation claire entre Parc, Applications/Système et Utilisateurs.
@@ -45,6 +47,7 @@ const NAV_GROUPS = [
     label: 'Utilisateurs & Droits',
     items: [
       { id: 'utilisateurs', label: 'Utilisateurs', icon: 'users', perm: 'users.view' },
+      { id: 'classes', label: 'Classes & groupes', icon: 'layers', perm: 'users.view' },
       { id: 'identite', label: 'Rôles & Permissions', icon: 'shield', perm: 'roles.view' },
     ],
   },
@@ -78,6 +81,7 @@ const PAGES = {
 
   paquets: Paquets,
   utilisateurs: Utilisateurs,
+  classes: Classes,
   logiciels: Logiciels,
   profils: Profils,
   identite: Identite,
@@ -88,7 +92,8 @@ const PAGES = {
 
 export default function App() {
   const [user, setUser] = useState(null)
-  const [authChecking, setAuthChecking] = useState(() => Boolean(getToken()))
+  const [authChecking, setAuthChecking] = useState(true)
+  const [bootstrap, setBootstrap] = useState(null)
   const [setupStatus, setSetupStatus] = useState(null)
   // La liste des bâtiments et salles vit ici : la sidebar, le tableau de bord,
   // la page Parc et les sous-pages lisent la même source réelle de l'API.
@@ -278,21 +283,46 @@ export default function App() {
     setBuildingModalOpen(true)
   }, [])
 
-  const handleDragStart = useCallback((e, buildingId) => { dragSourceRef.current = buildingId; e.dataTransfer.effectAllowed = 'move'; e.target.classList.add('dragging') }, [])
-  const handleDragOver = useCallback((e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; const target = e.target.closest('.menu-child-edit'); if (target) target.classList.add('drag-over') }, [])
-  const handleDragLeave = useCallback((e) => { const target = e.target.closest('.menu-child-edit'); if (target) target.classList.remove('drag-over') }, [])
-  const handleDrop = useCallback((e, targetBuildingId) => { e.preventDefault(); const sourceId = dragSourceRef.current; if (!sourceId || sourceId === targetBuildingId) return; setBuildingOrder((prev) => { const newOrder = [...prev]; const fromIndex = newOrder.indexOf(sourceId); const toIndex = newOrder.indexOf(targetBuildingId); if (fromIndex === -1 || toIndex === -1) return prev; newOrder.splice(fromIndex, 1); newOrder.splice(toIndex, 0, sourceId); return newOrder }); dragSourceRef.current = null; document.querySelectorAll('.menu-child-edit').forEach((el) => el.classList.remove('drag-over')) }, [])
-  const handleDragEnd = useCallback((e) => { e.target.classList.remove('dragging'); document.querySelectorAll('.menu-child-edit').forEach((el) => el.classList.remove('drag-over')); dragSourceRef.current = null }, [])
+  const handleDragStart = useCallback((e, buildingId) => {
+    dragSourceRef.current = buildingId
+    e.dataTransfer.effectAllowed = 'move'
+    e.target.classList.add('dragging')
+  }, [])
 
-  const saveBuildingOrder = useCallback(async () => {
-    try {
-      await api.updateBuildingsOrder({ order: buildingOrder })
-      notify('Ordre des bâtiments enregistré.', 'success')
-      setBuildingsEditMode(false)
-    } catch (err) {
-      notify(err.message || 'Erreur lors de la sauvegarde.', 'danger')
-    }
-  }, [buildingOrder, notify])
+  const handleDragOver = useCallback((e) => {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const target = e.target.closest('.menu-child-edit')
+    if (target) target.classList.add('drag-over')
+  }, [])
+
+  const handleDragLeave = useCallback((e) => {
+    const target = e.target.closest('.menu-child-edit')
+    if (target) target.classList.remove('drag-over')
+  }, [])
+
+  const handleDrop = useCallback((e, targetBuildingId) => {
+    e.preventDefault()
+    const sourceId = dragSourceRef.current
+    if (!sourceId || sourceId === targetBuildingId) return
+    setBuildingOrder((prev) => {
+      const newOrder = [...prev]
+      const fromIndex = newOrder.indexOf(sourceId)
+      const toIndex = newOrder.indexOf(targetBuildingId)
+      if (fromIndex === -1 || toIndex === -1) return prev
+      newOrder.splice(fromIndex, 1)
+      newOrder.splice(toIndex, 0, sourceId)
+      return newOrder
+    })
+    dragSourceRef.current = null
+    document.querySelectorAll('.menu-child-edit').forEach((el) => el.classList.remove('drag-over'))
+  }, [])
+
+  const handleDragEnd = useCallback((e) => {
+    e.target.classList.remove('dragging')
+    document.querySelectorAll('.menu-child-edit').forEach((el) => el.classList.remove('drag-over'))
+    dragSourceRef.current = null
+  }, [])
 
   useEffect(() => {
     const onUnauthorized = () => {
@@ -301,15 +331,18 @@ export default function App() {
     }
     window.addEventListener('lyux:unauthorized', onUnauthorized)
     const token = getToken()
-    if (!token) {
-      setAuthChecking(false)
-      return () => window.removeEventListener('lyux:unauthorized', onUnauthorized)
-    }
-    api.me()
-      .then((me) => setUser(me))
-      .catch(() => {
-        setToken('')
-        setUser(null)
+    const bootstrapReq = api.bootstrapStatus().catch(() => null)
+    const meReq = token
+      ? api.me().catch(() => {
+          setToken('')
+          return null
+        })
+      : Promise.resolve(null)
+
+    Promise.all([bootstrapReq, meReq])
+      .then(([bs, me]) => {
+        if (bs) setBootstrap(bs)
+        setUser(me)
       })
       .finally(() => setAuthChecking(false))
     return () => window.removeEventListener('lyux:unauthorized', onUnauthorized)
@@ -382,6 +415,16 @@ export default function App() {
     }
   }, [buildings])
 
+  const saveBuildingOrder = useCallback(async () => {
+    try {
+      await api.updateBuildingsOrder({ order: buildingOrder })
+      notify('Ordre des bâtiments enregistré.', 'success')
+      setBuildingsEditMode(false)
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la sauvegarde.', 'danger')
+    }
+  }, [buildingOrder, notify])
+
   const ActivePage = PAGES[activePage] || Dashboard
 
   const handleLogout = useCallback(() => {
@@ -396,6 +439,24 @@ export default function App() {
       <div className="login-shell">
         <div className="card" style={{ padding: 24 }}>Vérification de la session…</div>
       </div>
+    )
+  }
+
+  if (bootstrap && (!bootstrap.has_supreme_admin || !bootstrap.configured)) {
+    return (
+      <Onboarding
+        bootstrap={bootstrap}
+        currentUser={user}
+        onAuthenticated={(loggedUser) => {
+          setUser(loggedUser)
+          setBootstrap((prev) => (prev ? { ...prev, has_supreme_admin: true } : prev))
+        }}
+        onCompleted={(savedSetup) => {
+          setSetupStatus(savedSetup)
+          setBootstrap((prev) => (prev ? { ...prev, has_supreme_admin: true, configured: true } : prev))
+          refreshServerData()
+        }}
+      />
     )
   }
 
@@ -723,7 +784,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main id="main" className="p-3">
+      <main id="main" className={`p-3 ${activePage === 'utilisateurs' ? 'users-page-main' : ''} ${activePage === 'logiciels' ? 'logiciels-page-main' : ''}`}>
         <div id="pjax-container">
           <section className="content">
             {!canAccessActivePage ? (
@@ -797,3 +858,7 @@ export default function App() {
     </div>
   )
 }
+
+
+
+

@@ -14,7 +14,7 @@
     # --- Backend Active Directory & Extensions POSIX (RFC 2307) ---
     idmap_ldb:use rfc2307 = yes
     dns forwarder = 1.1.1.1 8.8.8.8
-    allow dns updates = nonsecure and secure
+    allow dns updates = secure only
     nsupdate command = /usr/bin/nsupdate -g
 
     # --- Sécurité & Authentification ---

@@ -5,13 +5,27 @@ import hmac
 import json
 import os
 import re
+import secrets
 import socket
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+try:
+    from . import crud
+    from .database import SessionLocal, get_db
+    from .orm_models import Setup, User
+    from .security import hash_password, verify_password
+except ImportError:
+    import crud
+    from database import SessionLocal, get_db
+    from orm_models import Setup, User
+    from security import hash_password, verify_password
 
 from rbac import (
     DEFAULT_PERMISSION_MATRIX,
@@ -34,7 +48,14 @@ from profiles import (
     record_profile_audit,
     resolve_effective_profile,
 )
-from sessions import check_and_register_session, register_logout, stable_uid_for_username
+from sessions import (
+    check_and_register_session,
+    check_and_register_session_db,
+    get_session_state_db,
+    register_logout,
+    register_logout_db,
+    stable_uid_for_username,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["admin-ui"])
 
@@ -183,18 +204,51 @@ ensure_rbac_state(_STATE)
 ensure_profiles_state(_STATE)
 
 
+def _setup_to_dict(setup: Setup) -> Dict[str, Any]:
+    return {
+        "configured": setup.configured,
+        "school_name": setup.school_name,
+        "uai_code": setup.uai_code,
+        "academy": setup.academy,
+        "school_year": setup.school_year,
+        "domain": setup.domain,
+        "admin_email": setup.admin_email,
+        "timezone": setup.timezone,
+        "network": setup.network,
+        "modules": setup.modules,
+        "enrollment_enabled": setup.enrollment_enabled,
+        "auto_update": setup.auto_update,
+        "update_window": setup.update_window,
+        "default_profiles": setup.default_profiles,
+        "updated_at": setup.updated_at.isoformat() if setup.updated_at else None,
+    }
+
+
+def _user_to_dict(user: User) -> Dict[str, Any]:
+    return {
+        "username": user.username,
+        "display_name": user.display_name,
+        "email": user.email,
+        "role": user.role,
+        "roles": user.roles,
+        "classe": user.classe,
+        "subgroup": user.subgroup,
+        "groups": user.groups,
+        "room": user.room,
+        "status": user.status,
+        "is_active": user.is_active,
+        "is_supreme": user.is_supreme,
+    }
+
+
+def _find_user(username: str, db: Session) -> Optional[Dict[str, Any]]:
+    user = crud.get_user(db, (username or "").strip().lower())
+    return _user_to_dict(user) if user is not None else None
+
+
 def _get_registry():
     main_mod = _get_main_module()
     return main_mod.RELEASE_REGISTRY
-
-
-def _find_user(username: str) -> Optional[Dict[str, Any]]:
-    main_mod = _get_main_module()
-    target = (username or "").strip().lower()
-    for u in main_mod.TEST_USERS:
-        if u.get("username", "").lower() == target:
-            return u
-    return None
 
 
 def _require_auth(authorization: Optional[str]) -> Dict[str, Any]:
@@ -206,15 +260,17 @@ def _require_auth(authorization: Optional[str]) -> Dict[str, Any]:
             detail="Session invalide ou expirée.",
         )
     roles_catalog, matrix = ensure_rbac_state(_STATE)
-    user = _find_user(payload.get("sub", ""))
-    if user is None:
-        user = {
-            "username": payload.get("sub", "unknown"),
-            "display_name": payload.get("display_name", payload.get("sub", "unknown")),
-            "roles": payload.get("roles") or [payload.get("role", "eleve")],
-            "role": payload.get("role", "eleve"),
-        }
-    return build_user_rbac_view(user, roles_catalog, matrix)
+    db = SessionLocal()
+    try:
+        record = crud.get_user(db, payload.get("sub", ""))
+        if record is None or record.status == "disabled" or not record.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Compte inconnu ou désactivé.",
+            )
+        return build_user_rbac_view(_user_to_dict(record), roles_catalog, matrix)
+    finally:
+        db.close()
 
 
 def _require_permission(authorization: Optional[str], permission_key: str) -> Dict[str, Any]:
@@ -244,6 +300,66 @@ def _sign_token(payload: Dict[str, Any]) -> str:
     return f"{b64}.{sig}"
 
 
+_TOKEN_REVOCATION_LOCK = threading.Lock()
+_REVOKED_JTIS: set[str] = set()
+_USER_TOKEN_MIN_IAT: Dict[str, float] = {}
+
+
+class _RateLimiter:
+    """Limiteur de débit en mémoire par clé (IP, identifiant) avec verrouillage temporaire."""
+
+    def __init__(self, max_attempts: int = 8, window_seconds: int = 60, lock_seconds: int = 120) -> None:
+        self.max_attempts = max_attempts
+        self.window_seconds = window_seconds
+        self.lock_seconds = lock_seconds
+        self._lock = threading.Lock()
+        self._attempts: Dict[str, List[float]] = {}
+        self._locked_until: Dict[str, float] = {}
+
+    def _prune(self, key: str, now: float) -> List[float]:
+        cutoff = now - self.window_seconds
+        entries = [t for t in self._attempts.get(key, []) if t >= cutoff]
+        self._attempts[key] = entries
+        return entries
+
+    def check_allowed(self, ip: str, subject: str = "") -> None:
+        key = f"{ip or 'unknown'}:{(subject or '').strip().lower()}"
+        now = time.monotonic()
+        with self._lock:
+            until = self._locked_until.get(key, 0.0)
+            if now < until:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Trop de tentatives. Réessayez plus tard.",
+                )
+
+    def record_failure(self, ip: str, subject: str = "") -> None:
+        key = f"{ip or 'unknown'}:{(subject or '').strip().lower()}"
+        now = time.monotonic()
+        with self._lock:
+            entries = self._prune(key, now)
+            entries.append(now)
+            if len(entries) >= self.max_attempts:
+                self._locked_until[key] = now + self.lock_seconds
+
+    def reset(self, ip: str, subject: str = "") -> None:
+        key = f"{ip or 'unknown'}:{(subject or '').strip().lower()}"
+        with self._lock:
+            self._attempts.pop(key, None)
+            self._locked_until.pop(key, None)
+
+
+LOGIN_RATE_LIMITER = _RateLimiter(max_attempts=8, window_seconds=60, lock_seconds=120)
+
+
+def revoke_user_tokens(username: str) -> None:
+    uname = (username or "").strip().lower()
+    if not uname:
+        return
+    with _TOKEN_REVOCATION_LOCK:
+        _USER_TOKEN_MIN_IAT[uname] = time.time() + 1.0
+
+
 def _verify_token(token: str) -> Optional[Dict[str, Any]]:
     if not token or "." not in token:
         return None
@@ -256,6 +372,14 @@ def _verify_token(token: str) -> Optional[Dict[str, Any]]:
         payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
         if payload.get("exp", 0) < time.time():
             return None
+        sub = str(payload.get("sub") or "").strip().lower()
+        jti = str(payload.get("jti") or "")
+        iat = float(payload.get("iat", 0))
+        with _TOKEN_REVOCATION_LOCK:
+            if jti and jti in _REVOKED_JTIS:
+                return None
+            if sub and iat < _USER_TOKEN_MIN_IAT.get(sub, 0.0):
+                return None
         return payload
     except Exception:
         return None
@@ -369,11 +493,11 @@ def _has_supreme_admin(users: List[Dict[str, Any]]) -> bool:
 
 
 @router.get("/bootstrap/status")
-def bootstrap_status():
-    main_mod = _get_main_module()
-    setup = _STATE.get("setup", DEFAULT_SETUP)
+def bootstrap_status(db: Session = Depends(get_db)):
+    setup_record = crud.get_setup(db)
+    setup = _setup_to_dict(setup_record) if setup_record else _STATE.get("setup", DEFAULT_SETUP)
     return {
-        "has_supreme_admin": _has_supreme_admin(main_mod.TEST_USERS),
+        "has_supreme_admin": any(user.is_supreme for user in crud.get_all_users(db)),
         "configured": bool(setup.get("configured", False)),
         "fresh_install": _is_fresh_install(),
         "detected_ip": _detect_server_ip(),
@@ -381,9 +505,8 @@ def bootstrap_status():
 
 
 @router.post("/bootstrap/supreme-admin")
-def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload):
-    main_mod = _get_main_module()
-    if _has_supreme_admin(main_mod.TEST_USERS):
+def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload, db: Session = Depends(get_db)):
+    if any(user.is_supreme for user in crud.get_all_users(db)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Un administrateur suprême existe déjà.",
@@ -406,21 +529,27 @@ def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload):
             detail="Le mot de passe doit contenir au moins 8 caractères.",
         )
 
-    new_user = {
+    if crud.get_user(db, username):
+        raise HTTPException(status_code=409, detail="Cet identifiant existe déjà.")
+    user_record = crud.create_user(db, {
         "username": username,
         "display_name": display_name,
         "email": (req.email or "").strip(),
         "role": "admin",
         "roles": ["admin"],
         "classe": "Administration",
-        "password": password,
         "room": "ALL",
-        "app": "Console Système & Administration",
         "status": "active",
+        "is_active": True,
         "is_supreme": True,
-    }
-    main_mod.TEST_USERS.append(new_user)
-    main_mod.save_users_state()
+        "password_hash": hash_password(password),
+    })
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    new_user = _user_to_dict(user_record)
 
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     user_view = build_user_rbac_view(new_user, roles_catalog, matrix)
@@ -447,32 +576,32 @@ def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload):
 # ------------------------------------------------------------------------------
 
 @router.post("/auth/login")
-def login(req: LoginRequest):
-    main_mod = _get_main_module()
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     username = req.username.strip().lower()
-    matched = None
-    for u in main_mod.TEST_USERS:
-        if u.get("username", "").lower() == username and u.get("password") == req.password:
-            matched = u
-            break
-
-    if not matched:
+    client_ip = request.client.host if request.client else "unknown"
+    LOGIN_RATE_LIMITER.check_allowed(client_ip, username)
+    matched = crud.get_user(db, username)
+    if matched is None or not verify_password(req.password, matched.password_hash):
+        LOGIN_RATE_LIMITER.record_failure(client_ip, username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Identifiant ou mot de passe incorrect.",
         )
-    if matched.get("status") == "disabled":
+    if matched.status == "disabled" or not matched.is_active:
+        LOGIN_RATE_LIMITER.record_failure(client_ip, username)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Compte désactivé.",
         )
+    LOGIN_RATE_LIMITER.reset(client_ip, username)
 
     roles_catalog, matrix = ensure_rbac_state(_STATE)
-    user_view = build_user_rbac_view(matched, roles_catalog, matrix)
+    user_view = build_user_rbac_view(_user_to_dict(matched), roles_catalog, matrix)
 
     now = int(time.time())
     token = _sign_token({
-        "sub": matched["username"],
+        "sub": matched.username,
+        "jti": secrets.token_urlsafe(16),
         "role": user_view["effective_role"],
         "roles": user_view["roles"],
         "display_name": user_view["display_name"],
@@ -502,7 +631,13 @@ def auth_me(authorization: Optional[str] = Header(default=None)):
 
 
 @router.post("/auth/logout")
-def logout():
+def logout(authorization: Optional[str] = Header(default=None)):
+    token = _extract_bearer(authorization)
+    if token:
+        payload = _verify_token(token)
+        if payload and payload.get("jti"):
+            with _TOKEN_REVOCATION_LOCK:
+                _REVOKED_JTIS.add(str(payload["jti"]))
     return {"status": "ok"}
 
 
@@ -511,12 +646,31 @@ def logout():
 # ------------------------------------------------------------------------------
 
 @router.get("/setup")
-def get_setup():
-    return _STATE.get("setup", DEFAULT_SETUP)
+def get_setup(db: Session = Depends(get_db)):
+    setup = crud.get_setup(db)
+    if setup is None:
+        return _STATE.get("setup", DEFAULT_SETUP)
+    return {
+        "configured": setup.configured,
+        "school_name": setup.school_name,
+        "uai_code": setup.uai_code,
+        "academy": setup.academy,
+        "school_year": setup.school_year,
+        "domain": setup.domain,
+        "admin_email": setup.admin_email,
+        "timezone": setup.timezone,
+        "network": setup.network,
+        "modules": setup.modules,
+        "enrollment_enabled": setup.enrollment_enabled,
+        "auto_update": setup.auto_update,
+        "update_window": setup.update_window,
+        "default_profiles": setup.default_profiles,
+        "updated_at": setup.updated_at.isoformat() if setup.updated_at else None,
+    }
 
 
 @router.post("/setup")
-def save_setup(req: SetupPayload):
+def save_setup(req: SetupPayload, db: Session = Depends(get_db)):
     main_mod = _get_main_module()
     setup_data = {
         "configured": True,
@@ -533,8 +687,14 @@ def save_setup(req: SetupPayload):
         "auto_update": req.auto_update,
         "update_window": req.update_window,
         "default_profiles": req.default_profiles or DEFAULT_SETUP["default_profiles"],
-        "updated_at": datetime.datetime.now().isoformat(timespec="seconds"),
     }
+    setup_record = crud.upsert_setup(db, setup_data)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    setup_data["updated_at"] = setup_record.updated_at.isoformat() if setup_record.updated_at else None
     _STATE["setup"] = setup_data
 
     # Synchronise les réglages serveur actifs
@@ -585,14 +745,16 @@ def save_setup(req: SetupPayload):
 # ------------------------------------------------------------------------------
 
 @router.get("/roles")
-def get_roles(authorization: Optional[str] = Header(default=None)):
+def get_roles(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     _require_permission(authorization, "roles.view")
-    main_mod = _get_main_module()
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     valid_ids = {r["id"] for r in roles_catalog}
     counts: Dict[str, int] = {r["id"]: 0 for r in roles_catalog}
-    for u in main_mod.TEST_USERS:
-        u_roles = normalize_user_roles(u.get("roles"), u.get("role"), valid_ids)
+    for user in crud.get_all_users(db):
+        u_roles = normalize_user_roles(user.roles, user.role, valid_ids)
         for rid in u_roles:
             counts[rid] = counts.get(rid, 0) + 1
 
@@ -639,7 +801,11 @@ def create_role(req: RoleCreatePayload, authorization: Optional[str] = Header(de
 
 
 @router.delete("/roles/{role_id}")
-def delete_role(role_id: str, authorization: Optional[str] = Header(default=None)):
+def delete_role(
+    role_id: str,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     _require_permission(authorization, "roles.manage")
     rid = normalize_role_id(role_id)
     if rid in SYSTEM_ROLE_IDS:
@@ -647,13 +813,18 @@ def delete_role(role_id: str, authorization: Optional[str] = Header(default=None
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     if not any(r["id"] == rid for r in roles_catalog):
         raise HTTPException(status_code=404, detail="Rôle introuvable.")
+    for user in crud.get_all_users(db):
+        user_roles = [role for role in user.roles if role != rid] or ["eleve"]
+        view = build_user_rbac_view({**_user_to_dict(user), "roles": user_roles}, roles_catalog, matrix)
+        crud.update_user(db, user.username, {"roles": user_roles, "role": view["effective_role"]})
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     _STATE["roles"] = [r for r in roles_catalog if r["id"] != rid]
     for row in matrix:
         row.pop(rid, None)
-    main_mod = _get_main_module()
-    for u in main_mod.TEST_USERS:
-        if "roles" in u and isinstance(u["roles"], list):
-            u["roles"] = [r for r in u["roles"] if r != rid] or ["eleve"]
     ensure_rbac_state(_STATE)
     _save_state(_STATE)
     return {"status": "deleted", "role_id": rid}
@@ -899,18 +1070,17 @@ class DesktopLoginPayload(BaseModel):
 
 
 @router.get("/client/nss-users")
-def client_nss_users():
+def client_nss_users(db: Session = Depends(get_db)):
     """Catalogue NSS léger (sans mot de passe) pour synchroniser /var/lib/extrausers sur les postes."""
-    main_mod = _get_main_module()
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     users_out = []
-    for u in main_mod.TEST_USERS:
-        if u.get("status") == "disabled":
+    for user in crud.get_all_users(db):
+        if user.status == "disabled" or not user.is_active:
             continue
-        uname = (u.get("username") or "").strip().lower()
+        uname = (user.username or "").strip().lower()
         if not uname or uname in ("root", "lyux-admin", "invite"):
             continue
-        view = build_user_rbac_view(u, roles_catalog, matrix)
+        view = build_user_rbac_view(_user_to_dict(user), roles_catalog, matrix)
         uid = stable_uid_for_username(uname)
         users_out.append({
             "username": uname,
@@ -925,24 +1095,28 @@ def client_nss_users():
 
 
 @router.post("/auth/desktop-login")
-def desktop_login(req: DesktopLoginPayload):
+def desktop_login(req: DesktopLoginPayload, request: Request, db: Session = Depends(get_db)):
     """Authentifie un utilisateur du lycée depuis SDDM/PAM sur un poste client."""
     uname = (req.username or "").strip().lower()
-    user = _find_user(uname)
-    if not user or user.get("status") == "disabled":
+    client_ip = request.client.host if request.client else "unknown"
+    LOGIN_RATE_LIMITER.check_allowed(client_ip, uname)
+    user = crud.get_user(db, uname)
+    if user is None or user.status == "disabled" or not user.is_active:
+        LOGIN_RATE_LIMITER.record_failure(client_ip, uname)
         raise HTTPException(status_code=401, detail="Utilisateur inconnu ou désactivé.")
-    if user.get("password") != req.password:
+    if not verify_password(req.password, user.password_hash):
+        LOGIN_RATE_LIMITER.record_failure(client_ip, uname)
         raise HTTPException(status_code=401, detail="Mot de passe incorrect.")
+    LOGIN_RATE_LIMITER.reset(client_ip, uname)
     roles_catalog, matrix = ensure_rbac_state(_STATE)
-    user_view = build_user_rbac_view(user, roles_catalog, matrix)
+    user_view = build_user_rbac_view(_user_to_dict(user), roles_catalog, matrix)
     allow_multi = bool(user_view.get("permissions", {}).get("sessions.multi", False))
     host = (req.hostname or "CLIENT").strip().upper()
-    active_map = _STATE.get("active_sessions", {})
-    other_hosts = [s for s in active_map.get(uname, []) if s.get("hostname") != host]
+    other_hosts = [session.hostname for session in crud.get_active_sessions(db, uname) if session.hostname != host]
     if other_hosts and not allow_multi:
         raise HTTPException(
             status_code=409,
-            detail=f"Utilisateur déjà connecté sur le poste {other_hosts[0]['hostname']}.",
+            detail=f"Utilisateur déjà connecté sur le poste {other_hosts[0]}.",
         )
     return {
         "authenticated": True,
@@ -954,17 +1128,18 @@ def desktop_login(req: DesktopLoginPayload):
 
 
 @router.post("/sessions/login-check")
-def session_login_check(req: SessionLoginCheckPayload):
-    user = _find_user(req.username)
+def session_login_check(req: SessionLoginCheckPayload, db: Session = Depends(get_db)):
+    user = _find_user(req.username, db)
     if not user:
         raise HTTPException(status_code=404, detail="Utilisateur inconnu sur le serveur.")
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     user_view = build_user_rbac_view(user, roles_catalog, matrix)
     allow_multi = bool(user_view.get("permissions", {}).get("sessions.multi", False))
-    school_year = _STATE.get("setup", {}).get("school_year", "2026 – 2027")
+    setup = crud.get_setup(db)
+    school_year = setup.school_year if setup else _STATE.get("setup", {}).get("school_year", "2026 – 2027")
 
-    ok, code, payload = check_and_register_session(
-        _STATE,
+    ok, code, payload = check_and_register_session_db(
+        db,
         username=user_view["username"],
         hostname=req.hostname,
         ip=req.ip,
@@ -974,29 +1149,37 @@ def session_login_check(req: SessionLoginCheckPayload):
     )
     if not ok:
         raise HTTPException(status_code=code, detail=payload["detail"])
-    _save_state(_STATE)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {**payload, "effective_role": user_view["effective_role"], "roles": user_view["roles"]}
 
 
 @router.post("/sessions/logout")
-def session_logout(req: SessionLogoutPayload):
-    res = register_logout(
-        _STATE,
+def session_logout(req: SessionLogoutPayload, db: Session = Depends(get_db)):
+    res = register_logout_db(
+        db,
         username=req.username,
         hostname=req.hostname,
         files_synced=req.files_synced,
     )
-    _save_state(_STATE)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return res
 
 
 @router.get("/sessions/active")
-def list_active_sessions(authorization: Optional[str] = Header(default=None)):
+def list_active_sessions(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     _require_permission(authorization, "users.view")
-    return {
-        "active_sessions": _STATE.get("active_sessions", {}),
-        "session_sync": _STATE.get("session_sync", {}),
-    }
+    return get_session_state_db(db)
 
 
 @router.get("/system/metrics")
@@ -1061,15 +1244,26 @@ def get_system_metrics():
 
 
 @router.get("/dashboard/summary")
-def get_dashboard_summary():
+def get_dashboard_summary(db: Session = Depends(get_db)):
     main_mod = _get_main_module()
     buildings = list(main_mod.BUILDINGS_CATALOG.values())
     rooms = list(main_mod.ROOM_CATALOG.values())
-    machines = list(main_mod.INVENTORY_FLEET)
+    machines = list(main_mod.INVENTORY_FLEET) + [machine for machine in crud.get_machines(db)]
     apps = list(main_mod.APPS_CATALOG) if hasattr(main_mod, "APPS_CATALOG") else []
-    users_count = len(main_mod.TEST_USERS)
+    users_count = len(crud.get_all_users(db))
     classes_count = len(main_mod.CLASSES_CATALOG)
-    setup = _STATE.get("setup", DEFAULT_SETUP)
+    setup_record = crud.get_setup(db)
+    setup = _setup_to_dict(setup_record) if setup_record else _STATE.get("setup", DEFAULT_SETUP)
+    recent_tickets = [
+        {
+            "id": ticket.ticket_id,
+            "title": ticket.title,
+            "author": ticket.username,
+            "status": "Nouveau" if ticket.status == "new" else ticket.status,
+            "time": ticket.created_at.isoformat(),
+        }
+        for ticket in crud.get_tickets(db)[:10]
+    ]
 
     return {
         "school_name": setup.get("school_name", "Lycée Opération Manchot"),
@@ -1083,7 +1277,7 @@ def get_dashboard_summary():
             "classes": classes_count,
             "apps": len(apps),
         },
-        "recent_tickets": getattr(main_mod, "RECENT_TICKETS", []),
+        "recent_tickets": recent_tickets,
     }
 
 
@@ -1177,9 +1371,14 @@ def upsert_profile(req: ProfileUpsertPayload, authorization: Optional[str] = Hea
 
 
 @router.post("/profiles/preview")
-def preview_profile(req: ProfilePreviewPayload, authorization: Optional[str] = Header(default=None)):
+def preview_profile(
+    req: ProfilePreviewPayload,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     _require_permission(authorization, "profiles.view")
     main_mod = _get_main_module()
+    users = crud.get_all_users(db)
     profiles, _ = ensure_profiles_state(_STATE)
     base = profiles.get(req.profile_id, {})
     theme = req.desktop_theme or base.get("desktop_theme", "lyux-ocean")
@@ -1187,13 +1386,13 @@ def preview_profile(req: ProfilePreviewPayload, authorization: Optional[str] = H
     kiosk = req.kiosk_locked if req.kiosk_locked is not None else base.get("kiosk_locked", False)
 
     if req.target_type == "global":
-        affected_count = len(main_mod.INVENTORY_FLEET) + len(main_mod.TEST_USERS)
+        affected_count = len(main_mod.INVENTORY_FLEET) + len(users)
         scope_label = "Tout le lycée (tous postes et utilisateurs)"
     elif req.target_type == "role":
-        affected_count = sum(1 for u in main_mod.TEST_USERS if req.target_id in (u.get("roles") or [u.get("role")]))
+        affected_count = sum(1 for user in users if req.target_id in (user.roles or [user.role]))
         scope_label = f"Rôle {req.target_id}"
     elif req.target_type == "group":
-        affected_count = sum(1 for u in main_mod.TEST_USERS if (u.get("classe") or "").upper() == req.target_id.upper())
+        affected_count = sum(1 for user in users if (user.classe or "").upper() == req.target_id.upper())
         scope_label = f"Classe / groupe {req.target_id}"
     elif req.target_type == "machine":
         affected_count = 1
@@ -1333,70 +1532,69 @@ def update_user(
     username: str,
     req: UserUpdatePayload,
     authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
 ):
     actor = _require_permission(authorization, "users.manage")["username"]
-    main_mod = _get_main_module()
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     valid_ids = {r["id"] for r in roles_catalog}
     target = username.strip().lower()
-    for u in main_mod.TEST_USERS:
-        if u.get("username", "").lower() == target:
-            if u.get("is_supreme"):
-                if req.status is not None and req.status != "active":
-                    raise HTTPException(
-                        status_code=403,
-                        detail="L'administrateur suprême ne peut pas être désactivé.",
-                    )
-                if req.roles is not None:
-                    requested = normalize_user_roles(req.roles, None, valid_ids)
-                    if requested != ["admin"]:
-                        raise HTTPException(
-                            status_code=403,
-                            detail="Le rôle de l'administrateur suprême ne peut pas être modifié.",
-                        )
-                elif req.role is not None and normalize_role_id(req.role) != "admin":
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Le rôle de l'administrateur suprême ne peut pas être modifié.",
-                    )
-                if actor.lower() != target:
-                    raise HTTPException(
-                        status_code=403,
-                        detail="Seul l'administrateur suprême peut modifier son propre profil.",
-                    )
-            if req.display_name is not None:
-                u["display_name"] = req.display_name.strip()
-            if req.roles is not None:
-                resolved_roles = normalize_user_roles(req.roles, None, valid_ids)
-                u["roles"] = resolved_roles
-                view = build_user_rbac_view(u, roles_catalog, matrix)
-                u["role"] = view["effective_role"]
-            elif req.role is not None:
-                resolved_roles = normalize_user_roles([req.role], None, valid_ids)
-                u["roles"] = resolved_roles
-                view = build_user_rbac_view(u, roles_catalog, matrix)
-                u["role"] = view["effective_role"]
-            if req.classe is not None:
-                u["classe"] = req.classe.strip()
-            if req.groups is not None:
-                u["groups"] = req.groups
-            if req.status is not None:
-                u["status"] = req.status
-            main_mod.save_users_state()
-            return {"status": "updated", "user": build_user_rbac_view(u, roles_catalog, matrix)}
-    raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+    user = crud.get_user(db, target)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
+
+    if user.is_supreme:
+        if req.status is not None and req.status != "active":
+            raise HTTPException(status_code=403, detail="L'administrateur suprême ne peut pas être désactivé.")
+        if req.roles is not None:
+            requested = normalize_user_roles(req.roles, None, valid_ids)
+            if requested != ["admin"]:
+                raise HTTPException(status_code=403, detail="Le rôle de l'administrateur suprême ne peut pas être modifié.")
+        elif req.role is not None and normalize_role_id(req.role) != "admin":
+            raise HTTPException(status_code=403, detail="Le rôle de l'administrateur suprême ne peut pas être modifié.")
+        if actor.lower() != target:
+            raise HTTPException(status_code=403, detail="Seul l'administrateur suprême peut modifier son propre profil.")
+
+    values: Dict[str, Any] = {}
+    if req.display_name is not None:
+        values["display_name"] = req.display_name.strip()
+    if req.roles is not None:
+        values["roles"] = normalize_user_roles(req.roles, None, valid_ids)
+    elif req.role is not None:
+        values["roles"] = normalize_user_roles([req.role], None, valid_ids)
+    if "roles" in values:
+        updated_view = build_user_rbac_view({**_user_to_dict(user), **values}, roles_catalog, matrix)
+        values["role"] = updated_view["effective_role"]
+    if req.classe is not None:
+        values["classe"] = req.classe.strip()
+    if req.groups is not None:
+        values["groups"] = req.groups
+    if req.status is not None:
+        values["status"] = req.status
+        values["is_active"] = req.status == "active"
+
+    updated = crud.update_user(db, target, values)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    if "roles" in values or "role" in values or "status" in values:
+        revoke_user_tokens(target)
+    return {"status": "updated", "user": build_user_rbac_view(_user_to_dict(updated), roles_catalog, matrix)}
 
 
 @router.delete("/users/{username}")
-def delete_user(username: str, authorization: Optional[str] = Header(default=None)):
+def delete_user(
+    username: str,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     actor = _require_permission(authorization, "users.manage")["username"]
-    main_mod = _get_main_module()
     target = username.strip().lower()
-    idx = next((i for i, u in enumerate(main_mod.TEST_USERS) if u.get("username", "").lower() == target), None)
-    if idx is None:
+    user = crud.get_user(db, target)
+    if user is None:
         raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
-    user_obj = main_mod.TEST_USERS[idx]
-    if user_obj.get("is_supreme"):
+    if user.is_supreme:
         raise HTTPException(
             status_code=403,
             detail="Le compte administrateur suprême est protégé et ne peut pas être supprimé.",
@@ -1404,15 +1602,23 @@ def delete_user(username: str, authorization: Optional[str] = Header(default=Non
     if target == actor.lower():
         raise HTTPException(status_code=400, detail="Impossible de supprimer votre propre compte actif.")
     roles_catalog, matrix = ensure_rbac_state(_STATE)
-    view = build_user_rbac_view(user_obj, roles_catalog, matrix)
-    if view["effective_role"] == "admin":
-        admin_count = sum(
-            1 for u in main_mod.TEST_USERS
-            if build_user_rbac_view(u, roles_catalog, matrix)["effective_role"] == "admin"
-        )
-        if admin_count <= 1:
-            raise HTTPException(status_code=400, detail="Impossible de supprimer le dernier administrateur.")
-    main_mod.TEST_USERS.pop(idx)
-    main_mod.save_users_state()
+    view = build_user_rbac_view(_user_to_dict(user), roles_catalog, matrix)
+    users = crud.get_all_users(db)
+    admin_count = sum(
+        1 for existing in users
+        if build_user_rbac_view(_user_to_dict(existing), roles_catalog, matrix)["effective_role"] == "admin"
+    )
+    if view["effective_role"] == "admin" and admin_count <= 1:
+        raise HTTPException(status_code=400, detail="Impossible de supprimer le dernier administrateur.")
+    try:
+        crud.delete_user(db, target)
+        db.commit()
+        revoke_user_tokens(target)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Impossible de supprimer ce compte car il est lié à des tickets.")
+    except Exception:
+        db.rollback()
+        raise
     return {"status": "deleted", "username": target}
 

@@ -1,0 +1,86 @@
+/* Page « Classes & groupes » — cartes de classes, sous-groupes de TP et partages. */
+
+.class-grid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.class-section {
+  margin-bottom: 10px;
+}
+
+.class-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  margin-bottom: 6px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chip {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 10.5px;
+}
+
+.share-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.share-grid > div {
+  display: flex;
+  gap: 7px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.share-grid > i {
+  flex: 0 0 auto;
+  color: var(--brand);
+}
+
+.share-grid strong {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text);
+}
+
+.share-grid small {
+  display: block;
+  font-size: 9.5px;
+}
+
+.card-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 760px) {
+  .class-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .share-grid {
+    grid-template-columns: 1fr;
+  }
+}

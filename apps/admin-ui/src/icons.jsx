@@ -56,7 +56,6 @@ const ICON_CLASSES = {
   cube: 'cube',
   filter: 'filter',
   save: 'save',
-  grip: 'grip-lines',
   external: 'external-link-alt',
   power: 'power-off',
   wifi: 'wifi',
@@ -64,6 +63,17 @@ const ICON_CLASSES = {
   globe: 'globe',
   database: 'database',
   circle: 'circle',
+  grip: 'grip-lines',
+  chartLine: 'chart-line',
+  video: 'video',
+  code: 'code',
+  firefox: 'firefox',
+  fileWord: 'file-word',
+  pencilRuler: 'pencil-ruler',
+  image: 'image',
+  playCircle: 'play-circle',
+  calculator: 'calculator',
+  cat: 'cat',
 }
 
 export function Icon({ name, size = 16, className = '', ...rest }) {

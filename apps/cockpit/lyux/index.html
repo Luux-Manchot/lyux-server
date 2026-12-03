@@ -507,12 +507,12 @@ Durand,Thomas,enseignant,TG1,Maths / NSI" class="w-full bg-slate-900 border bord
                 USERS = await resUsers.json();
             } catch(e) {
                 USERS = [
-                    { username: "thomas.durand", display_name: "Thomas DURAND", role: "enseignant", classe: "Maths / NSI", subgroup: "-", password: "Prof2026!" },
-                    { username: "sophie.leroy", display_name: "Sophie LEROY", role: "enseignant", classe: "Physique / SVT", subgroup: "-", password: "Prof2026!" },
-                    { username: "lucas.martin", display_name: "Lucas MARTIN", role: "eleve", classe: "1G1", subgroup: "Groupe A (TP)", password: "Eleve2026!" },
-                    { username: "emma.bernard", display_name: "Emma BERNARD", role: "eleve", classe: "1G1", subgroup: "Groupe B (TP)", password: "Eleve2026!" },
-                    { username: "hugo.dubois", display_name: "Hugo DUBOIS", role: "eleve", classe: "1G2", subgroup: "Groupe Physique", password: "Eleve2026!" },
-                    { username: "lea.thomas", display_name: "Lea THOMAS", role: "eleve", classe: "1G2", subgroup: "Groupe SVT", password: "Eleve2026!" }
+                    { username: "thomas.durand", display_name: "Thomas DURAND", role: "enseignant", classe: "Maths / NSI", subgroup: "-" },
+                    { username: "sophie.leroy", display_name: "Sophie LEROY", role: "enseignant", classe: "Physique / SVT", subgroup: "-" },
+                    { username: "lucas.martin", display_name: "Lucas MARTIN", role: "eleve", classe: "1G1", subgroup: "Groupe A (TP)" },
+                    { username: "emma.bernard", display_name: "Emma BERNARD", role: "eleve", classe: "1G1", subgroup: "Groupe B (TP)" },
+                    { username: "hugo.dubois", display_name: "Hugo DUBOIS", role: "eleve", classe: "1G2", subgroup: "Groupe Physique" },
+                    { username: "lea.thomas", display_name: "Lea THOMAS", role: "eleve", classe: "1G2", subgroup: "Groupe SVT" }
                 ];
             }
 
@@ -886,10 +886,13 @@ Durand,Thomas,enseignant,TG1,Maths / NSI" class="w-full bg-slate-900 border bord
                     body: JSON.stringify({username})
                 });
                 const data = await res.json();
-                alert(`✅ Mot de passe réinitialisé pour ${username} !
-Nouveau mot de passe temporaire : ${data.new_password}`);
+                if (!res.ok || !data.success) {
+                    alert(`❌ Échec de réinitialisation pour ${username} : ${data.detail || res.status}`);
+                    return;
+                }
+                alert(`✅ Mot de passe réinitialisé pour ${username} !\nNouveau mot de passe temporaire : ${data.new_password}`);
             } catch(e) {
-                alert(`✅ Mot de passe réinitialisé pour ${username} : LyuX2026!`);
+                alert(`❌ Échec de réinitialisation pour ${username} : serveur API injoignable.`);
             }
         }
 
