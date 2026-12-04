@@ -466,21 +466,61 @@ def create_user_endpoint(
     }
 
 @app.post("/api/v1/users/import-csv")
-def import_csv_endpoint(req: CsvImportRequest, db: Session = Depends(get_db)):
-    import io, csv
-    f = io.StringIO(req.csv_content.strip())
-    reader = csv.DictReader(f)
+def import_csv_endpoint(
+    req: CsvImportRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    import csv
+    import io
+    import re
+    import unicodedata
+    from admin_routes import _require_permission
+    from sessions import validate_system_username
+
+    _require_permission(authorization, "users.manage")
+
+    def _norm_key(k: str) -> str:
+        s = unicodedata.normalize("NFKD", (k or "").strip().lstrip("\ufeff").lower())
+        return "".join(ch for ch in s if not unicodedata.combining(ch))
+
+    def _clean_slug(v: str) -> str:
+        s = unicodedata.normalize("NFKD", (v or "").strip().lower())
+        s = "".join(ch for ch in s if not unicodedata.combining(ch))
+        return re.sub(r"[^a-z0-9._-]+", "-", s).strip("-.")
+
+    raw_text = (req.csv_content or "").lstrip("\ufeff").strip()
+    if not raw_text:
+        return {"success": True, "count": 0, "imported": [], "dry_run": req.dry_run}
+
+    first_line = raw_text.splitlines()[0]
+    delimiter = ";" if first_line.count(";") >= first_line.count(",") and ";" in first_line else ","
+    f = io.StringIO(raw_text)
+    reader = csv.DictReader(f, delimiter=delimiter)
     imported = []
-    for row in reader:
-        nom = (row.get("nom") or "").strip()
-        prenom = (row.get("prenom") or "").strip()
-        role = (row.get("role") or "eleve").strip().lower()
-        classe = (row.get("classe") or "1G1").strip().upper()
-        subgroup = (row.get("sous_groupe") or row.get("subgroup") or "Groupe A").strip()
+    for raw_row in reader:
+        row = {_norm_key(k): (v or "").strip() for k, v in raw_row.items() if k is not None}
+        nom = row.get("nom") or row.get("nom de famille") or ""
+        prenom = row.get("prenom") or row.get("prenoms") or ""
+        role_raw = (row.get("role") or row.get("profil") or row.get("fonction") or "eleve").lower()
+        if "prof" in role_raw or "enseign" in role_raw:
+            role = "enseignant"
+        elif "vie" in role_raw:
+            role = "viesco"
+        elif "admin" in role_raw or "tech" in role_raw:
+            role = "technicien"
+        else:
+            role = role_raw or "eleve"
+        classe = (row.get("classe") or row.get("division") or "1G1").upper()
+        subgroup = row.get("sous_groupe") or row.get("subgroup") or row.get("groupe") or "Groupe A"
         if not nom or not prenom:
             continue
-        uname = f"{prenom.lower()}.{nom.lower()}"
-        raw_password = secrets.token_urlsafe(24)
+        candidate_uname = f"{_clean_slug(prenom)}.{_clean_slug(nom)}"
+        try:
+            uname = validate_system_username(candidate_uname)
+        except ValueError:
+            continue
+        raw_password = secrets.token_urlsafe(16)
         user = {
             "username": uname,
             "display_name": f"{prenom.capitalize()} {nom.upper()}",
@@ -488,15 +528,16 @@ def import_csv_endpoint(req: CsvImportRequest, db: Session = Depends(get_db)):
             "classe": classe,
             "subgroup": subgroup,
             "password": raw_password,
+            "initial_password": raw_password,
             "room": "B204",
-            "app": "Thonny IDE" if role == "eleve" else "Veyon Master"
+            "app": "Thonny IDE" if role == "eleve" else "Veyon Master",
         }
         imported.append(user)
         if not req.dry_run:
             if get_user(db, uname) is None:
                 try:
                     create_db_user(db, {
-                        **{key: value for key, value in user.items() if key not in {"password", "app"}},
+                        **{key: value for key, value in user.items() if key not in {"password", "initial_password", "app"}},
                         "is_active": True,
                         "password_hash": hash_password(raw_password),
                     })

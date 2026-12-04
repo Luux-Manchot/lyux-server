@@ -3,6 +3,7 @@ import { api } from '../../api/client.js'
 import './Utilisateurs.css'
 import UsersPanel from './components/UsersPanel.jsx'
 import UserModal from './components/UserModal.jsx'
+import CsvImportModal from './components/CsvImportModal.jsx'
 
 export default function Utilisateurs({ notify, permissions = {} }) {
   const [users, setUsers] = useState([])
@@ -11,6 +12,7 @@ export default function Utilisateurs({ notify, permissions = {} }) {
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [showUserModal, setShowUserModal] = useState(false)
+  const [showCsvModal, setShowCsvModal] = useState(false)
   const [oneTimeSecret, setOneTimeSecret] = useState(null)
   const canManageUsers = permissions['users.manage'] !== false
 
@@ -78,8 +80,16 @@ export default function Utilisateurs({ notify, permissions = {} }) {
         canManage={canManageUsers}
         onUserUpdated={loadData}
         onAddUser={() => setShowUserModal(true)}
+        onImportCsv={() => setShowCsvModal(true)}
         oneTimeSecret={oneTimeSecret}
         onClearOneTimeSecret={() => setOneTimeSecret(null)}
+      />
+
+      <CsvImportModal
+        open={showCsvModal}
+        onClose={() => setShowCsvModal(false)}
+        onImported={loadData}
+        notify={notify}
       />
 
       <UserModal

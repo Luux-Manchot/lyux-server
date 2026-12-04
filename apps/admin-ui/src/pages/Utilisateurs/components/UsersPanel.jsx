@@ -168,6 +168,7 @@ export default function UsersPanel({
   canManage = true,
   onUserUpdated,
   onAddUser,
+  onImportCsv,
   oneTimeSecret = null,
   onClearOneTimeSecret,
 }) {
@@ -397,10 +398,19 @@ export default function UsersPanel({
         <Card
           title="Comptes"
           subtitle={`${rows.length} affiché(s)`}
-          actions={onAddUser && (
-            <Button variant="primary" size="sm" icon="plus" onClick={onAddUser}>
-              Ajouter
-            </Button>
+          actions={(onAddUser || onImportCsv) && (
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {onImportCsv && (
+                <Button size="sm" icon="file" onClick={onImportCsv}>
+                  Importer CSV
+                </Button>
+              )}
+              {onAddUser && (
+                <Button variant="primary" size="sm" icon="plus" onClick={onAddUser}>
+                  Ajouter
+                </Button>
+              )}
+            </div>
           )}
         >
           <Toolbar

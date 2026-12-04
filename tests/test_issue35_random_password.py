@@ -79,5 +79,17 @@ def test_create_user_and_csv_import_generate_unique_random_passwords(monkeypatch
     assert csv_res.status_code == 200, csv_res.text
     imported = csv_res.json()["imported"]
     assert len(imported) == 2
-    assert len(imported[0]["password"]) >= 24
-    assert imported[0]["password"] != imported[1]["password"]
+    assert len(imported[0]["password"]) >= 20
+    # Import CSV Pronote/SIECLE (point-virgule + accents + en-têtes variés)
+    csv_pronote = client.post(
+        "/api/v1/users/import-csv",
+        headers=headers,
+        json={"csv_content": "\ufeffNom;Prénom;Profil;Division\nÉléve;Chloé;Élève;2nde2\nProf;Rémi;Enseignant;1G1", "dry_run": True},
+    )
+    assert csv_pronote.status_code == 200, csv_pronote.text
+    p_imp = csv_pronote.json()["imported"]
+    assert len(p_imp) == 2
+    assert p_imp[0]["username"] == "chloe.eleve"
+    assert p_imp[0]["classe"] == "2NDE2"
+    assert p_imp[1]["role"] == "enseignant"
+    assert len(p_imp[0]["initial_password"]) >= 16

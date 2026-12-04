@@ -155,6 +155,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  importUsersCsv: (csvContent, dryRun = false) =>
+    apiRequest('/api/v1/users/import-csv', {
+      method: 'POST',
+      body: JSON.stringify({ csv_content: csvContent, dry_run: dryRun }),
+    }),
   updateUser: (username, payload) =>
     apiRequest(`/api/v1/users/${encodeURIComponent(username)}`, {
       method: 'PUT',
