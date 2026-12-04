@@ -459,7 +459,11 @@ def create_user_endpoint(
         CLASSES_CATALOG[req.classe.upper()]["students_count"] += 1
     from sessions import ensure_nas_user_home
     ensure_nas_user_home(uname, raw_password)
-    return {"success": True, "user": {**new_user, "password": raw_password, **view}}
+    return {
+        "success": True,
+        "initial_password": raw_password,
+        "user": {**new_user, "password": raw_password, **view},
+    }
 
 @app.post("/api/v1/users/import-csv")
 def import_csv_endpoint(req: CsvImportRequest, db: Session = Depends(get_db)):

@@ -11,6 +11,7 @@ export default function Utilisateurs({ notify, permissions = {} }) {
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [showUserModal, setShowUserModal] = useState(false)
+  const [oneTimeSecret, setOneTimeSecret] = useState(null)
   const canManageUsers = permissions['users.manage'] !== false
 
   const loadData = () => {
@@ -77,9 +78,21 @@ export default function Utilisateurs({ notify, permissions = {} }) {
         canManage={canManageUsers}
         onUserUpdated={loadData}
         onAddUser={() => setShowUserModal(true)}
+        oneTimeSecret={oneTimeSecret}
+        onClearOneTimeSecret={() => setOneTimeSecret(null)}
       />
 
-      <UserModal open={showUserModal} onClose={() => setShowUserModal(false)} onCreated={loadData} notify={notify} />
+      <UserModal
+        open={showUserModal}
+        onClose={() => setShowUserModal(false)}
+        onCreated={(created) => {
+          if (created?.username && created?.initialPassword) {
+            setOneTimeSecret({ username: created.username, password: created.initialPassword })
+          }
+          loadData()
+        }}
+        notify={notify}
+      />
     </>
   )
 }

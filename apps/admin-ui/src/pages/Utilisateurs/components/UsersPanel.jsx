@@ -168,8 +168,16 @@ export default function UsersPanel({
   canManage = true,
   onUserUpdated,
   onAddUser,
+  oneTimeSecret = null,
+  onClearOneTimeSecret,
 }) {
   const [selectedUsername, setSelectedUsername] = useState(null)
+
+  useEffect(() => {
+    if (oneTimeSecret?.username) {
+      setSelectedUsername(oneTimeSecret.username)
+    }
+  }, [oneTimeSecret])
   const [roleCatalog, setRoleCatalog] = useState([])
   const [newGroup, setNewGroup] = useState('')
   const [uid, setUid] = useState(null)
@@ -549,6 +557,24 @@ export default function UsersPanel({
                     Modifier
                   </Button>
                 </div>
+
+                {oneTimeSecret && oneTimeSecret.username === selected.username && (
+                  <div className="pwd-box" role="status">
+                    <code>{oneTimeSecret.password}</code>
+                    <IconButton
+                      icon="file"
+                      label="Copier le mot de passe initial"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(oneTimeSecret.password)
+                          .then(() => notify('Mot de passe initial copié.', 'success'))
+                          .catch(() => notify('Copie impossible : sélectionnez le mot de passe manuellement.', 'warning'))
+                      }}
+                    />
+                    <Button size="sm" onClick={() => onClearOneTimeSecret?.()}>
+                      Masquer
+                    </Button>
+                  </div>
+                )}
 
                 <InfoRow
                   label="Dernier PC utilisé"

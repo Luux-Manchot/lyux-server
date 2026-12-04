@@ -34,14 +34,14 @@ export default function UserModal({ open, onClose, onCreated, notify }) {
         classe: classe.trim() || 'Sans affectation',
         ...(password.trim() ? { password: password.trim() } : {}),
       })
-      const pwd = res?.user?.password ? ` (mot de passe : ${res.user.password})` : ''
-      notify(`Compte ${username} créé${pwd}.`, 'success')
+      const initialPassword = res?.initial_password || res?.user?.password || ''
+      notify(`Compte ${username} créé. Copiez son mot de passe initial dans la fiche (affiché une seule fois).`, 'success')
       setFirstName('')
       setLastName('')
       setRole('eleve')
       setClasse('')
       setPassword('')
-      if (onCreated) onCreated()
+      if (onCreated) onCreated({ username, initialPassword })
       onClose()
     } catch (err) {
       notify(err.message || 'Erreur lors de la création du compte.', 'danger')
@@ -70,8 +70,8 @@ export default function UserModal({ open, onClose, onCreated, notify }) {
           <Select value={role} onChange={setRole} options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))} />
         </FormField>
         <FormField label="Classe"><input value={classe} onChange={(e) => setClasse(e.target.value)} placeholder="Ex. 1G1" /></FormField>
-        <FormField label="Mot de passe (optionnel)" hint="Laissez vide pour en générer un automatiquement">
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Saisir un mot de passe" />
+        <FormField label="Mot de passe (optionnel)" hint="Laissez vide : mot de passe aléatoire généré côté serveur (affiché une seule fois)">
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Généré aléatoirement par défaut" />
         </FormField>
       </div>
     </Modal>
