@@ -359,18 +359,18 @@ DEFAULT_DESKTOP_POLICY: Dict[str, Any] = {
         "locked": True,
     },
     "taskbar_position": "bottom",
-    "welcome_script": {
-        "enabled": True,
-        "name": "Script de bienvenue LyuX",
-        "code": DEFAULT_WELCOME_SCRIPT,
+    "welcome_app": {
+        "mode": "disabled",
+        "active_custom_id": "",
+        "custom_apps": [],
     },
     "lyux_apps": [
-        {"id": "welcome", "name": "Bienvenue LyuX", "enabled": True, "replaceable": True},
+        {"id": "welcome", "name": "Bienvenue LyuX", "enabled": False, "replaceable": True},
         {"id": "support", "name": "Support technique", "enabled": True, "replaceable": True},
     ],
-    "taskbar_apps": ["firefox-esr", "dolphin", "konsole"],
-    "desktop_icons": ["firefox-esr"],
-    "web_shortcuts": [{"name": "ENT", "url": "https://ent.lycee.fr"}],
+    "taskbar_apps": [],
+    "desktop_icons": [],
+    "web_shortcuts": [],
     "kiosk_restrictions": dict(DEFAULT_KIOSK_RESTRICTIONS),
     "kde_access": {k: dict(v) for k, v in DEFAULT_KDE_ACCESS.items()},
     "updated_at": None,
@@ -388,7 +388,29 @@ def ensure_desktop_policy(state: Dict[str, Any]) -> Dict[str, Any]:
         for k, v in DEFAULT_KDE_ACCESS.items()
     }
     raw_wp = raw.get("wallpaper") if isinstance(raw.get("wallpaper"), dict) else {}
-    raw_ws = raw.get("welcome_script") if isinstance(raw.get("welcome_script"), dict) else {}
+    raw_wa = raw.get("welcome_app") if isinstance(raw.get("welcome_app"), dict) else {}
+    raw_mode = raw_wa.get("mode")
+    wa_mode = raw_mode if raw_mode in ("disabled", "lyux", "custom") else "disabled"
+    custom_apps: List[Dict[str, str]] = []
+    for entry in (raw_wa.get("custom_apps") if isinstance(raw_wa.get("custom_apps"), list) else []):
+        if not isinstance(entry, dict):
+            continue
+        cid = str(entry.get("id") or "").strip()[:64]
+        cname = str(entry.get("name") or "").strip()[:80]
+        if not cid or not cname:
+            continue
+        custom_apps.append({
+            "id": cid,
+            "name": cname,
+            "filename": str(entry.get("filename") or f"{cid}.py").strip()[:120],
+            "code": str(entry.get("code") or ""),
+        })
+    active_cid = str(raw_wa.get("active_custom_id") or "").strip()
+    if wa_mode == "custom" and not any(a["id"] == active_cid for a in custom_apps):
+        active_cid = custom_apps[0]["id"] if custom_apps else ""
+        if not active_cid:
+            wa_mode = "disabled"
+
     theme_mode = "preset_list" if raw.get("desktop_theme_mode") == "preset_list" or raw.get("desktop_theme_policy") == "unlocked" else "forced"
     taskbar_pos = raw.get("taskbar_position") if raw.get("taskbar_position") in ("bottom", "top", "left", "right") else "bottom"
     merged = {
@@ -403,14 +425,10 @@ def ensure_desktop_policy(state: Dict[str, Any]) -> Dict[str, Any]:
             "locked": bool(raw_wp.get("locked", True)),
         },
         "taskbar_position": taskbar_pos,
-        "welcome_script": {
-            "enabled": bool(raw_ws.get("enabled", True)),
-            "name": str(raw_ws.get("name") or "Bienvenue LyuX (PyQt6)").strip(),
-            "code": (
-                DEFAULT_WELCOME_SCRIPT
-                if not raw_ws.get("code") or '"--title", "Bienvenue sur LyuX"' in str(raw_ws.get("code"))
-                else str(raw_ws.get("code"))
-            ),
+        "welcome_app": {
+            "mode": wa_mode,
+            "active_custom_id": active_cid,
+            "custom_apps": custom_apps,
         },
         "lyux_apps": raw.get("lyux_apps") if isinstance(raw.get("lyux_apps"), list) else list(DEFAULT_DESKTOP_POLICY["lyux_apps"]),
         "taskbar_apps": raw.get("taskbar_apps") if isinstance(raw.get("taskbar_apps"), list) else list(DEFAULT_DESKTOP_POLICY["taskbar_apps"]),

@@ -2564,6 +2564,7 @@ class ClientProfileReportRequest(BaseModel):
     profile_version: str
     state: str
     installed_packages: Dict[str, str] = {}
+    desktop_apps: List[str] = []
     error: Optional[str] = ""
 
 
@@ -2572,6 +2573,12 @@ def post_client_profile_report(req: ClientProfileReportRequest):
     record = req.dict()
     record["reported_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     CLIENT_PROFILE_REPORTS[req.client_id or req.hostname] = record
+    if req.desktop_apps or req.installed_packages:
+        from admin_routes import _STATE, _save_state
+        rep_map = _STATE.setdefault("reported_machine_apps", {})
+        combined = list(dict.fromkeys([*(req.desktop_apps or []), *list((req.installed_packages or {}).keys())]))
+        rep_map[req.hostname] = combined
+        _save_state(_STATE)
     return {"success": True, "report": record}
 
 

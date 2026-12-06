@@ -1340,6 +1340,34 @@ class ProfilePilotPayload(BaseModel):
     target_id: str
 
 
+def _compute_known_desktop_apps(profiles: Dict[str, Any], state: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Construit la liste des applications réellement présentes/déployées sur les postes."""
+    seen: Dict[str, Dict[str, str]] = {}
+    base_apps = [
+        ("firefox-esr", "Firefox ESR", "Système LyuX (Preseed)"),
+        ("libreoffice-writer", "LibreOffice Writer", "Système LyuX (Preseed)"),
+        ("libreoffice-calc", "LibreOffice Calc", "Système LyuX (Preseed)"),
+        ("org.kde.dolphin", "Dolphin (Fichiers)", "KDE Plasma"),
+        ("org.kde.konsole", "Konsole (Terminal)", "KDE Plasma"),
+    ]
+    for app_id, label, src in base_apps:
+        seen[app_id] = {"id": app_id, "label": label, "source": src}
+
+    for prof in profiles.values():
+        for pkg in (prof.get("packages") or []):
+            pid = str(pkg).strip()
+            if pid and pid not in seen:
+                seen[pid] = {"id": pid, "label": pid, "source": f"Profil « {prof.get('name', prof.get('id'))} »"}
+
+    for rep in (state.get("reported_machine_apps") or {}).values():
+        if isinstance(rep, list):
+            for app_id in rep:
+                aid = str(app_id).strip()
+                if aid and aid not in seen:
+                    seen[aid] = {"id": aid, "label": aid, "source": "Détectée sur un poste"}
+    return list(seen.values())
+
+
 @router.get("/profiles")
 def get_profiles(authorization: Optional[str] = Header(default=None)):
     _require_permission(authorization, "profiles.view")
@@ -1354,6 +1382,7 @@ def get_profiles(authorization: Optional[str] = Header(default=None)):
         "approved_login_themes": [t for t in catalog if t.get("kind") == "login"],
         "themes_catalog": catalog,
         "approved_packages": APPROVED_PACKAGES,
+        "known_apps": _compute_known_desktop_apps(profiles, _STATE),
         "desktop_policy": desktop_policy,
         "audit_log": _STATE.get("profile_audit_log", []),
         "location_independent": True,
@@ -1549,7 +1578,7 @@ class DesktopPolicyPayload(BaseModel):
     desktop_theme_mode: Optional[str] = None
     wallpaper: Optional[Dict[str, Any]] = None
     taskbar_position: Optional[str] = None
-    welcome_script: Optional[Dict[str, Any]] = None
+    welcome_app: Optional[Dict[str, Any]] = None
     lyux_apps: Optional[List[Dict[str, Any]]] = None
     taskbar_apps: Optional[List[str]] = None
     desktop_icons: Optional[List[str]] = None
@@ -1612,13 +1641,36 @@ def update_desktop_policy(req: DesktopPolicyPayload, authorization: Optional[str
     if req.taskbar_position is not None and req.taskbar_position in ("bottom", "top", "left", "right"):
         policy["taskbar_position"] = req.taskbar_position
 
-    if req.welcome_script is not None and isinstance(req.welcome_script, dict):
-        ws = dict(policy.get("welcome_script") or {})
-        ws["enabled"] = bool(req.welcome_script.get("enabled", ws.get("enabled", True)))
-        ws["name"] = str(req.welcome_script.get("name") or ws.get("name") or "Script de bienvenue LyuX").strip()[:80]
-        if req.welcome_script.get("code") is not None:
-            ws["code"] = str(req.welcome_script.get("code"))
-        policy["welcome_script"] = ws
+    if req.welcome_app is not None and isinstance(req.welcome_app, dict):
+        mode = req.welcome_app.get("mode")
+        wa_mode = mode if mode in ("disabled", "lyux", "custom") else "disabled"
+        cleaned_custom = []
+        for item in (req.welcome_app.get("custom_apps") or []):
+            if not isinstance(item, dict):
+                continue
+            cid = re.sub(r"[^a-zA-Z0-9._-]+", "-", str(item.get("id") or "").strip()).strip("-")[:64]
+            cname = str(item.get("name") or "").strip()[:80]
+            if not cid or not cname:
+                continue
+            cleaned_custom.append({
+                "id": cid,
+                "name": cname,
+                "filename": str(item.get("filename") or f"{cid}.py").strip()[:120],
+                "code": str(item.get("code") or "")[:500_000],
+            })
+        active_cid = str(req.welcome_app.get("active_custom_id") or "").strip()
+        if wa_mode == "custom" and not any(a["id"] == active_cid for a in cleaned_custom):
+            active_cid = cleaned_custom[0]["id"] if cleaned_custom else ""
+            if not active_cid:
+                wa_mode = "disabled"
+        policy["welcome_app"] = {
+            "mode": wa_mode,
+            "active_custom_id": active_cid,
+            "custom_apps": cleaned_custom,
+        }
+        for app_entry in policy.get("lyux_apps") or []:
+            if isinstance(app_entry, dict) and app_entry.get("id") == "welcome":
+                app_entry["enabled"] = wa_mode != "disabled"
 
     if req.lyux_apps is not None:
         cleaned_apps = []
@@ -1636,10 +1688,23 @@ def update_desktop_policy(req: DesktopPolicyPayload, authorization: Optional[str
             })
         policy["lyux_apps"] = cleaned_apps
 
-    if req.taskbar_apps is not None:
-        policy["taskbar_apps"] = [a.strip() for a in req.taskbar_apps if a and _APP_ID_RE.match(a.strip())]
-    if req.desktop_icons is not None:
-        policy["desktop_icons"] = [a.strip() for a in req.desktop_icons if a and _APP_ID_RE.match(a.strip())]
+    if req.taskbar_apps is not None or req.desktop_icons is not None:
+        profiles, _ = ensure_profiles_state(_STATE)
+        known_ids = {a["id"] for a in _compute_known_desktop_apps(profiles, _STATE)}
+        if req.taskbar_apps is not None:
+            cleaned_tb = []
+            for a in req.taskbar_apps:
+                aid = (a or "").strip()
+                if aid and _APP_ID_RE.match(aid) and aid in known_ids and aid not in cleaned_tb:
+                    cleaned_tb.append(aid)
+            policy["taskbar_apps"] = cleaned_tb
+        if req.desktop_icons is not None:
+            cleaned_di = []
+            for a in req.desktop_icons:
+                aid = (a or "").strip()
+                if aid and _APP_ID_RE.match(aid) and aid in known_ids and aid not in cleaned_di:
+                    cleaned_di.append(aid)
+            policy["desktop_icons"] = cleaned_di
 
     if req.web_shortcuts is not None:
         cleaned_shortcuts = []
@@ -1698,8 +1763,20 @@ def get_default_welcome_app(authorization: Optional[str] = Header(default=None))
 
 @router.get("/client/desktop-policy")
 def get_client_desktop_policy():
-    """Politique visuelle, SDDM, bureau et restrictions KDE Kiosk destinée aux postes clients."""
-    policy = ensure_desktop_policy(_STATE)
+    """Politique visuelle, SDDM, bureau, application de bienvenue et restrictions KDE Kiosk destinée aux postes clients."""
+    policy = dict(ensure_desktop_policy(_STATE))
+    wa = policy.get("welcome_app") or {}
+    wa_mode = wa.get("mode", "disabled")
+    active_custom = None
+    if wa_mode == "custom":
+        cid = wa.get("active_custom_id")
+        active_custom = next((a for a in (wa.get("custom_apps") or []) if a.get("id") == cid), None)
+    policy["resolved_welcome_app"] = {
+        "mode": wa_mode,
+        "name": active_custom.get("name") if active_custom else ("Bienvenue LyuX" if wa_mode == "lyux" else ""),
+        "filename": active_custom.get("filename") if active_custom else "main.py",
+        "code": active_custom.get("code", "") if active_custom else "",
+    }
     return {"desktop_policy": policy}
 
 

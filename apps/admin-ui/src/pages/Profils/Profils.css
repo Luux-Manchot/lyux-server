@@ -366,16 +366,12 @@
   border-top: 1px solid var(--border);
 }
 
-.welcome-script-editor {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px;
+.welcome-import-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: #0f172a;
-  color: #e2e8f0;
-  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  font-size: 11.5px;
-  line-height: 1.45;
-  resize: vertical;
+  background: var(--surface-2);
 }

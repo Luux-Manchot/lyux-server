@@ -50,7 +50,8 @@ export default function DesktopPreview({
   taskbarApps = [],
   desktopIcons = [],
   webShortcuts = [],
-  welcomeEnabled = true,
+  welcomeMode = 'disabled',
+  welcomeLabel = 'Bienvenue sur LyuX',
 }) {
   const isDarkTheme = String(desktopTheme).toLowerCase().includes('dark')
   const presetObj = WALLPAPER_PRESETS.find((w) => w.id === wallpaper?.preset) || WALLPAPER_PRESETS[0]
@@ -103,15 +104,19 @@ export default function DesktopPreview({
             ))}
           </div>
 
-          {welcomeEnabled && (
+          {welcomeMode !== 'disabled' && (
             <div className="preview-welcome-window">
               <div className="preview-welcome-bar">
-                <span>Bienvenue sur LyuX</span>
+                <span>{welcomeLabel || 'Bienvenue sur LyuX'}</span>
                 <span className="preview-welcome-dots"><i /><i /><i /></span>
               </div>
               <div className="preview-welcome-body">
                 <strong>Bonjour !</strong>
-                <small>Script de bienvenue actif à l’ouverture de session.</small>
+                <small>
+                  {welcomeMode === 'custom'
+                    ? 'Application Python personnalisée lancée à la connexion.'
+                    : 'Assistant LyuX lancé à l’ouverture de session.'}
+                </small>
               </div>
             </div>
           )}

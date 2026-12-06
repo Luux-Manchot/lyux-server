@@ -93,15 +93,6 @@ const KIOSK_ITEMS = [
   },
 ]
 
-const PRESET_APPS = [
-  { id: 'firefox-esr', label: 'Firefox' },
-  { id: 'dolphin', label: 'Dolphin' },
-  { id: 'konsole', label: 'Konsole' },
-  { id: 'libreoffice-writer', label: 'LibreOffice' },
-  { id: 'org.kde.kate', label: 'Kate' },
-  { id: 'vlc', label: 'VLC' },
-]
-
 function SettingSwitchRow({ title, desc, checked, onChange, disabled }) {
   return (
     <div className="setting-switch-row">
@@ -156,11 +147,14 @@ export default function Profils({ notify, navigate, permissions = {} }) {
   const [desktopThemeMode, setDesktopThemeMode] = useState('forced')
   const [wallpaper, setWallpaper] = useState({ preset: 'lyux-ocean', url: '', locked: true })
   const [taskbarPosition, setTaskbarPosition] = useState('bottom')
-  const [welcomeScript, setWelcomeScript] = useState({
-    enabled: true,
-    name: 'Bienvenue LyuX (PyQt6)',
-    code: '',
+  const [welcomeApp, setWelcomeApp] = useState({
+    mode: 'disabled',
+    active_custom_id: '',
+    custom_apps: [],
   })
+  const [importAppName, setImportAppName] = useState('')
+  const [importAppFile, setImportAppFile] = useState(null)
+  const [knownApps, setKnownApps] = useState([])
   const [availableLoginThemes, setAvailableLoginThemes] = useState([
     { id: 'lyux-sddm', name: 'LyuX SDDM (Défaut)' },
     { id: 'breeze', name: 'KDE Breeze' },
@@ -182,10 +176,10 @@ export default function Profils({ notify, navigate, permissions = {} }) {
     { id: 'support', name: 'Support technique', enabled: true, replaceable: true },
   ])
 
-  // Bureau par défaut
-  const [taskbarApps, setTaskbarApps] = useState(['firefox-esr', 'dolphin', 'konsole'])
-  const [desktopIcons, setDesktopIcons] = useState(['firefox-esr'])
-  const [webShortcuts, setWebShortcuts] = useState([{ name: 'ENT', url: 'https://ent.lycee.fr' }])
+  // Bureau par défaut (rien d'épinglé par défaut)
+  const [taskbarApps, setTaskbarApps] = useState([])
+  const [desktopIcons, setDesktopIcons] = useState([])
+  const [webShortcuts, setWebShortcuts] = useState([])
   const [newTaskbarApp, setNewTaskbarApp] = useState('')
   const [newDesktopIcon, setNewDesktopIcon] = useState('')
   const [newShortcutName, setNewShortcutName] = useState('')
@@ -207,6 +201,7 @@ export default function Profils({ notify, navigate, permissions = {} }) {
           setAvailableLoginThemes(res.approved_login_themes)
         }
         setApprovedPackages(Array.isArray(res?.approved_packages) ? res.approved_packages : [])
+        setKnownApps(Array.isArray(res?.known_apps) ? res.known_apps : [])
         setAuditLog(Array.isArray(res?.audit_log) ? res.audit_log : [])
         const dp = res?.desktop_policy
         if (dp && typeof dp === 'object') {
@@ -227,11 +222,11 @@ export default function Profils({ notify, navigate, permissions = {} }) {
             })
           }
           if (dp.taskbar_position) setTaskbarPosition(dp.taskbar_position)
-          if (dp.welcome_script && typeof dp.welcome_script === 'object') {
-            setWelcomeScript({
-              enabled: dp.welcome_script.enabled !== false,
-              name: dp.welcome_script.name || 'Bienvenue LyuX (PyQt6)',
-              code: dp.welcome_script.code || '',
+          if (dp.welcome_app && typeof dp.welcome_app === 'object') {
+            setWelcomeApp({
+              mode: dp.welcome_app.mode || 'disabled',
+              active_custom_id: dp.welcome_app.active_custom_id || '',
+              custom_apps: Array.isArray(dp.welcome_app.custom_apps) ? dp.welcome_app.custom_apps : [],
             })
           }
           if (Array.isArray(dp.lyux_apps)) setLyuxApps(dp.lyux_apps)
@@ -440,7 +435,7 @@ export default function Profils({ notify, navigate, permissions = {} }) {
         desktop_theme_mode: desktopThemeMode,
         wallpaper,
         taskbar_position: taskbarPosition,
-        welcome_script: welcomeScript,
+        welcome_app: welcomeApp,
         lyux_apps: lyuxApps,
         taskbar_apps: taskbarApps,
         desktop_icons: desktopIcons,
@@ -795,7 +790,12 @@ export default function Profils({ notify, navigate, permissions = {} }) {
               taskbarApps={taskbarApps}
               desktopIcons={desktopIcons}
               webShortcuts={webShortcuts}
-              welcomeEnabled={welcomeScript.enabled}
+              welcomeMode={welcomeApp.mode}
+              welcomeLabel={
+                welcomeApp.mode === 'custom'
+                  ? (welcomeApp.custom_apps.find((a) => a.id === welcomeApp.active_custom_id)?.name || 'Application personnalisée')
+                  : 'Bienvenue sur LyuX'
+              }
             />
 
             <div className="desktop-position-bar">
@@ -833,113 +833,117 @@ export default function Profils({ notify, navigate, permissions = {} }) {
           <div className="grid-1-1">
             <Card
               title="Barre des tâches par défaut"
-              subtitle="Applications épinglées automatiquement à l’ouverture de session"
+              subtitle="Aucune par défaut — sélection uniquement parmi les applications connues sur les PC"
             >
               <div className="form-stack">
                 <div className="chip-list">
-                  {taskbarApps.map((app) => (
-                    <span key={app} className="app-chip">
-                      {app}
-                      {canManage && (
-                        <button
-                          type="button"
-                          className="app-chip-remove"
-                          title={`Retirer ${app}`}
-                          onClick={() => setTaskbarApps((p) => p.filter((x) => x !== app))}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </span>
-                  ))}
+                  {taskbarApps.length === 0 ? (
+                    <span className="muted" style={{ fontSize: 12 }}>Aucune application épinglée par défaut.</span>
+                  ) : (
+                    taskbarApps.map((app) => {
+                      const info = knownApps.find((k) => k.id === app)
+                      return (
+                        <span key={app} className="app-chip" title={info ? `${info.label} (${info.source})` : app}>
+                          {info?.label || app}
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="app-chip-remove"
+                              title={`Retirer ${app}`}
+                              onClick={() => setTaskbarApps((p) => p.filter((x) => x !== app))}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })
+                  )}
                 </div>
-                {canManage && (
-                  <>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <input
-                        className="input"
-                        placeholder="Identifiant application (ex: org.kde.kate)"
-                        value={newTaskbarApp}
-                        onChange={(e) => setNewTaskbarApp(e.target.value)}
+                {canManage && (() => {
+                  const availTb = knownApps.filter((k) => !taskbarApps.includes(k.id))
+                  return (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <Select
+                        value={availTb.some((a) => a.id === newTaskbarApp) ? newTaskbarApp : (availTb[0]?.id || '')}
+                        onChange={setNewTaskbarApp}
+                        options={availTb.length > 0
+                          ? availTb.map((k) => ({ value: k.id, label: `${k.label} — ${k.source}` }))
+                          : [{ value: '', label: 'Toutes les applications connues sont déjà ajoutées' }]}
+                        disabled={availTb.length === 0}
                       />
                       <Button
                         size="sm"
                         icon="plus"
-                        onClick={() => addUniqueApp(taskbarApps, setTaskbarApps, newTaskbarApp, setNewTaskbarApp)}
+                        disabled={availTb.length === 0}
+                        onClick={() => {
+                          const target = availTb.some((a) => a.id === newTaskbarApp) ? newTaskbarApp : availTb[0]?.id
+                          if (target) addUniqueApp(taskbarApps, setTaskbarApps, target, setNewTaskbarApp)
+                        }}
                       >
                         Ajouter
                       </Button>
                     </div>
-                    <div className="preset-row">
-                      <small className="muted">Ajout rapide :</small>
-                      {PRESET_APPS.filter((p) => !taskbarApps.includes(p.id)).map((p) => (
-                        <Button
-                          key={p.id}
-                          size="sm"
-                          onClick={() => addUniqueApp(taskbarApps, setTaskbarApps, p.id)}
-                        >
-                          + {p.label}
-                        </Button>
-                      ))}
-                    </div>
-                  </>
-                )}
+                  )
+                })()}
               </div>
             </Card>
 
             <Card
               title="Icônes sur le bureau"
-              subtitle="Raccourcis d’applications placés sur le bureau par défaut"
+              subtitle="Aucune par défaut — uniquement parmi les applications présentes sur les PC"
             >
               <div className="form-stack">
                 <div className="chip-list">
-                  {desktopIcons.map((app) => (
-                    <span key={app} className="app-chip">
-                      {app}
-                      {canManage && (
-                        <button
-                          type="button"
-                          className="app-chip-remove"
-                          title={`Retirer ${app}`}
-                          onClick={() => setDesktopIcons((p) => p.filter((x) => x !== app))}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </span>
-                  ))}
+                  {desktopIcons.length === 0 ? (
+                    <span className="muted" style={{ fontSize: 12 }}>Aucune icône placée par défaut.</span>
+                  ) : (
+                    desktopIcons.map((app) => {
+                      const info = knownApps.find((k) => k.id === app)
+                      return (
+                        <span key={app} className="app-chip" title={info ? `${info.label} (${info.source})` : app}>
+                          {info?.label || app}
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="app-chip-remove"
+                              title={`Retirer ${app}`}
+                              onClick={() => setDesktopIcons((p) => p.filter((x) => x !== app))}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </span>
+                      )
+                    })
+                  )}
                 </div>
-                {canManage && (
-                  <>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <input
-                        className="input"
-                        placeholder="Identifiant application (ex: libreoffice-writer)"
-                        value={newDesktopIcon}
-                        onChange={(e) => setNewDesktopIcon(e.target.value)}
+                {canManage && (() => {
+                  const availDesk = knownApps.filter((k) => !desktopIcons.includes(k.id))
+                  return (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <Select
+                        value={availDesk.some((a) => a.id === newDesktopIcon) ? newDesktopIcon : (availDesk[0]?.id || '')}
+                        onChange={setNewDesktopIcon}
+                        options={availDesk.length > 0
+                          ? availDesk.map((k) => ({ value: k.id, label: `${k.label} — ${k.source}` }))
+                          : [{ value: '', label: 'Toutes les applications connues sont déjà ajoutées' }]}
+                        disabled={availDesk.length === 0}
                       />
                       <Button
                         size="sm"
                         icon="plus"
-                        onClick={() => addUniqueApp(desktopIcons, setDesktopIcons, newDesktopIcon, setNewDesktopIcon)}
+                        disabled={availDesk.length === 0}
+                        onClick={() => {
+                          const target = availDesk.some((a) => a.id === newDesktopIcon) ? newDesktopIcon : availDesk[0]?.id
+                          if (target) addUniqueApp(desktopIcons, setDesktopIcons, target, setNewDesktopIcon)
+                        }}
                       >
                         Ajouter
                       </Button>
                     </div>
-                    <div className="preset-row">
-                      <small className="muted">Ajout rapide :</small>
-                      {PRESET_APPS.filter((p) => !desktopIcons.includes(p.id)).map((p) => (
-                        <Button
-                          key={p.id}
-                          size="sm"
-                          onClick={() => addUniqueApp(desktopIcons, setDesktopIcons, p.id)}
-                        >
-                          + {p.label}
-                        </Button>
-                      ))}
-                    </div>
-                  </>
-                )}
+                  )
+                })()}
               </div>
             </Card>
           </div>
@@ -1005,28 +1009,108 @@ export default function Profils({ notify, navigate, permissions = {} }) {
 
             <Card
               title="Application de bienvenue & Modules LyuX"
-              subtitle="Application Python (lyux-desktop/applications/welcome/src/main.py) — activable, modifiable ou remplaçable"
+              subtitle="Choisissez l’application lancée à l’ouverture de session (désactivée par défaut)"
             >
               <div className="form-stack">
-                <SettingSwitchRow
-                  title="Application de bienvenue par défaut"
-                  desc="Lance l’assistant d’accueil PyQt6 à l’ouverture de session."
-                  checked={welcomeScript.enabled}
-                  onChange={() => setWelcomeScript((prev) => ({ ...prev, enabled: !prev.enabled }))}
-                  disabled={!canManage}
-                />
+                <div className="policy-mode-pills">
+                  <Button
+                    size="sm"
+                    variant={welcomeApp.mode === 'disabled' ? 'primary' : 'default'}
+                    disabled={!canManage}
+                    onClick={() => setWelcomeApp((prev) => ({ ...prev, mode: 'disabled' }))}
+                  >
+                    Désactivé (défaut)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={welcomeApp.mode === 'lyux' ? 'primary' : 'default'}
+                    disabled={!canManage}
+                    onClick={() => setWelcomeApp((prev) => ({ ...prev, mode: 'lyux' }))}
+                  >
+                    LyuX Bienvenue (intégré)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={welcomeApp.mode === 'custom' ? 'primary' : 'default'}
+                    disabled={!canManage}
+                    onClick={() => setWelcomeApp((prev) => ({ ...prev, mode: 'custom' }))}
+                  >
+                    Application importée
+                  </Button>
+                </div>
 
-                {welcomeScript.enabled && (
-                  <div className="welcome-editor-wrap">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-                      <span className="info-label">Code source Python ({welcomeScript.code.split('\n').length} lignes)</span>
-                      {canManage && (
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {welcomeApp.mode === 'disabled' && (
+                  <small className="muted">
+                    Aucune fenêtre d’accueil ne sera lancée automatiquement à la connexion des utilisateurs.
+                  </small>
+                )}
+
+                {welcomeApp.mode === 'lyux' && (
+                  <div className="setting-switch-row">
+                    <div className="setting-switch-info">
+                      <span className="setting-switch-title">Assistant LyuX Bienvenue (PyQt6)</span>
+                      <span className="setting-switch-desc">
+                        Lance l’application officielle intégrée sur les postes (/opt/lyux/apps/welcome/src/main.py).
+                      </span>
+                    </div>
+                    <Badge tone="brand">Sélectionnée</Badge>
+                  </div>
+                )}
+
+                {welcomeApp.mode === 'custom' && (
+                  <div className="form-stack">
+                    {welcomeApp.custom_apps.length === 0 ? (
+                      <small className="muted">Aucune application Python importée pour le moment.</small>
+                    ) : (
+                      welcomeApp.custom_apps.map((ca) => {
+                        const isSel = welcomeApp.active_custom_id === ca.id
+                        return (
+                          <div key={ca.id} className="setting-switch-row">
+                            <div className="setting-switch-info">
+                              <span className="setting-switch-title">
+                                {ca.name} {isSel && <Badge tone="brand">Active</Badge>}
+                              </span>
+                              <span className="setting-switch-desc">Fichier : {ca.filename}</span>
+                            </div>
+                            {canManage && (
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <Button
+                                  size="sm"
+                                  variant={isSel ? 'primary' : 'default'}
+                                  onClick={() => setWelcomeApp((prev) => ({ ...prev, active_custom_id: ca.id }))}
+                                >
+                                  {isSel ? 'Sélectionnée' : 'Choisir'}
+                                </Button>
+                                <IconButton
+                                  icon="trash"
+                                  label={`Supprimer ${ca.name}`}
+                                  onClick={() => setWelcomeApp((prev) => {
+                                    const rest = prev.custom_apps.filter((x) => x.id !== ca.id)
+                                    const nextId = prev.active_custom_id === ca.id ? (rest[0]?.id || '') : prev.active_custom_id
+                                    return { ...prev, custom_apps: rest, active_custom_id: nextId }
+                                  })}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })
+                    )}
+
+                    {canManage && (
+                      <div className="welcome-import-box">
+                        <input
+                          className="input"
+                          placeholder="Nom de l’application (ex: Accueil Lycée)"
+                          value={importAppName}
+                          onChange={(e) => setImportAppName(e.target.value)}
+                        />
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                           <label className="btn btn-sm" style={{ cursor: 'pointer', margin: 0 }}>
-                            Importer un .py
+                            {importAppFile ? `Fichier : ${importAppFile.filename}` : 'Choisir un fichier .py'}
                             <input
                               type="file"
-                              accept=".py,.txt"
+                              accept=".py"
                               style={{ display: 'none' }}
                               onChange={(e) => {
                                 const file = e.target.files?.[0]
@@ -1034,12 +1118,10 @@ export default function Profils({ notify, navigate, permissions = {} }) {
                                 const reader = new FileReader()
                                 reader.onload = () => {
                                   if (typeof reader.result === 'string') {
-                                    setWelcomeScript((prev) => ({
-                                      ...prev,
-                                      name: file.name,
-                                      code: reader.result,
-                                    }))
-                                    notify(`Fichier « ${file.name} » importé.`, 'info')
+                                    setImportAppFile({ filename: file.name, code: reader.result })
+                                    if (!importAppName.trim()) {
+                                      setImportAppName(file.name.replace(/\.py$/i, ''))
+                                    }
                                   }
                                 }
                                 reader.readAsText(file)
@@ -1048,34 +1130,34 @@ export default function Profils({ notify, navigate, permissions = {} }) {
                           </label>
                           <Button
                             size="sm"
-                            onClick={async () => {
-                              try {
-                                const res = await api.getDefaultWelcomeApp()
-                                if (res?.code) {
-                                  setWelcomeScript((prev) => ({
-                                    ...prev,
-                                    name: 'Bienvenue LyuX (PyQt6)',
-                                    code: res.code,
-                                  }))
-                                  notify('Application de bienvenue par défaut restaurée.', 'info')
-                                }
-                              } catch (err) {
-                                notify(err.message || 'Impossible de charger le fichier par défaut.', 'danger')
+                            variant="primary"
+                            icon="plus"
+                            disabled={!importAppFile || !importAppName.trim()}
+                            onClick={() => {
+                              const cleanName = importAppName.trim()
+                              if (!cleanName || !importAppFile) return
+                              const id = `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`
+                              const newEntry = {
+                                id,
+                                name: cleanName,
+                                filename: importAppFile.filename,
+                                code: importAppFile.code,
                               }
+                              setWelcomeApp((prev) => ({
+                                mode: 'custom',
+                                active_custom_id: id,
+                                custom_apps: [...prev.custom_apps, newEntry],
+                              }))
+                              setImportAppName('')
+                              setImportAppFile(null)
+                              notify(`Application « ${cleanName} » importée et sélectionnée.`, 'success')
                             }}
                           >
-                            Réinitialiser par défaut
+                            Importer et sélectionner
                           </Button>
                         </div>
-                      )}
-                    </div>
-                    <textarea
-                      className="welcome-script-editor"
-                      rows={12}
-                      value={welcomeScript.code}
-                      disabled={!canManage}
-                      onChange={(e) => setWelcomeScript((prev) => ({ ...prev, code: e.target.value }))}
-                    />
+                      </div>
+                    )}
                   </div>
                 )}
 
