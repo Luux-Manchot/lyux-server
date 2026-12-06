@@ -1,4 +1,4 @@
-/* Page « Gestion du parc » — plan 2D type Canva avec grille de mini-carrés et fiche à droite. */
+/* Page « Gestion du parc » — plan 2D type Canva pleine surface avec grille 16px et polygones. */
 
 .fleet-split {
   display: grid;
@@ -40,13 +40,10 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
-  padding: 12px;
 }
 
 .fleet-canvas {
   position: relative;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   background-color: var(--surface);
   background-image:
     linear-gradient(to right, rgba(148, 163, 184, 0.14) 1px, transparent 1px),
@@ -58,70 +55,140 @@
   background-image:
     linear-gradient(to right, rgba(37, 99, 235, 0.2) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(37, 99, 235, 0.2) 1px, transparent 1px);
-  border-color: var(--brand);
 }
 
-.fleet-block {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
-  overflow: hidden;
+.fleet-svg-layer {
+  display: block;
+}
+
+.fleet-polygon {
   cursor: pointer;
-  transition: box-shadow 0.15s ease, border-color 0.15s ease;
+  transition: fill 0.15s ease, stroke-width 0.15s ease;
 }
 
-.fleet-block:hover {
-  border-color: var(--block-color, var(--brand));
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
-}
-
-.fleet-block.selected {
-  border: 2px solid var(--block-color, var(--brand));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--block-color, #2563eb) 18%, transparent);
-}
-
-.fleet-block.editable {
+.fleet-polygon.editable {
   cursor: grab;
 }
 
-.fleet-block.editable:active {
+.fleet-polygon.editable:active {
   cursor: grabbing;
 }
 
-.fleet-block-bar {
-  height: 5px;
-  width: 100%;
-  background: var(--block-color, var(--brand));
-  flex-shrink: 0;
+.fleet-vertex-handle {
+  fill: #fff;
+  stroke-width: 2.5;
+  cursor: move;
 }
 
-.fleet-block-inner {
-  flex: 1;
-  padding: 8px 10px;
+.fleet-mid-handle {
+  cursor: pointer;
+}
+
+.fleet-mid-handle circle {
+  fill: var(--surface);
+  stroke: var(--brand);
+  stroke-width: 1.5;
+}
+
+.fleet-mid-handle text {
+  fill: var(--brand);
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.fleet-label-card {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  max-width: 160px;
 }
 
-.fleet-block-head {
+.fleet-label-card.selected {
+  border-color: var(--brand);
+}
+
+.fleet-label-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
 }
 
-.fleet-block-head strong {
-  font-size: 12.5px;
+.fleet-label-head strong {
+  font-size: 12px;
   font-weight: 700;
   color: var(--text);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 110px;
+}
+
+.fleet-label-card small {
+  font-size: 10.5px;
+  color: var(--text-muted);
   white-space: nowrap;
+}
+
+.fleet-more-btn {
+  pointer-events: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-muted);
+  width: 20px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.fleet-more-btn:hover {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+.fleet-shape-menu {
+  pointer-events: auto;
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 4px;
+  min-width: 170px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+}
+
+.fleet-shape-menu button {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11.5px;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.fleet-shape-menu button:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 .fleet-dot {
@@ -134,45 +201,6 @@
 .fleet-dot.ok { background: var(--success, #16a34a); }
 .fleet-dot.warn { background: var(--warning, #d97706); }
 .fleet-dot.idle { background: var(--text-muted); opacity: 0.45; }
-
-.fleet-block-meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.fleet-handle {
-  position: absolute;
-  z-index: 2;
-}
-
-.fleet-handle.handle-e {
-  top: 8px;
-  bottom: 8px;
-  right: 0;
-  width: 6px;
-  cursor: ew-resize;
-}
-
-.fleet-handle.handle-s {
-  left: 8px;
-  right: 8px;
-  bottom: 0;
-  height: 6px;
-  cursor: ns-resize;
-}
-
-.fleet-handle.handle-se {
-  right: 2px;
-  bottom: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--block-color, var(--brand));
-  cursor: nwse-resize;
-}
 
 .fleet-detail {
   display: flex;
@@ -196,15 +224,33 @@
   background: var(--surface-2);
 }
 
+.fleet-color-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fleet-color-picker {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
 .fleet-color-swatches {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 7px;
   margin-top: 8px;
 }
 
 .fleet-swatch {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
   border: 2px solid transparent;
   cursor: pointer;
@@ -213,6 +259,13 @@
 .fleet-swatch.active {
   border-color: var(--text);
   transform: scale(1.1);
+}
+
+.fleet-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
 }
 
 .fleet-rooms-preview {

@@ -5,29 +5,105 @@ import { api } from '../../api/client.js'
 import RoomModal from './components/RoomModal.jsx'
 import './Parc.css'
 
-const CELL = 28
-const GRID_COLS = 28
-const GRID_ROWS = 16
+const CELL = 16
 
 const PRESET_COLORS = [
-  { id: 'brand', hex: '#2563eb', label: 'Bleu' },
-  { id: 'success', hex: '#16a34a', label: 'Vert' },
-  { id: 'violet', hex: '#7c3aed', label: 'Violet' },
-  { id: 'warning', hex: '#d97706', label: 'Ambre' },
-  { id: 'teal', hex: '#0d9488', label: 'Turquoise' },
-  { id: 'slate', hex: '#475569', label: 'Ardoise' },
+  '#2563eb', // Bleu
+  '#4f46e5', // Indigo
+  '#7c3aed', // Violet
+  '#db2777', // Rose
+  '#dc2626', // Rouge
+  '#ea580c', // Orange
+  '#d97706', // Ambre
+  '#16a34a', // Vert
+  '#059669', // Émeraude
+  '#0d9488', // Turquoise
+  '#0284c7', // Cyan
+  '#475569', // Ardoise
 ]
 
+function rectToPoints(x, y, w, h) {
+  return [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ]
+}
+
+function lShapePoints(x, y, w, h) {
+  const hw = Math.max(3, Math.round(w / 2))
+  const hh = Math.max(3, Math.round(h / 2))
+  return [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + hh },
+    { x: x + hw, y: y + hh },
+    { x: x + hw, y: y + h },
+    { x, y: y + h },
+  ]
+}
+
+function diagonalPoints(x, y, w, h) {
+  const cut = Math.max(2, Math.round(w * 0.3))
+  return [
+    { x, y },
+    { x: x + w - cut, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ]
+}
+
 function defaultBoxForIndex(idx) {
-  const col = idx % 3
-  const row = Math.floor(idx / 3)
+  const col = idx % 4
+  const row = Math.floor(idx / 4)
+  const x = 2 + col * 12
+  const y = 2 + row * 9
+  const w = 10
+  const h = 7
   return {
-    x: 1 + col * 8,
-    y: 1 + row * 5,
-    w: 7,
-    h: 4,
-    color: PRESET_COLORS[idx % PRESET_COLORS.length].hex,
+    points: rectToPoints(x, y, w, h),
+    color: PRESET_COLORS[idx % PRESET_COLORS.length],
   }
+}
+
+function normalizeBuildingShape(entry, idx) {
+  if (entry && Array.isArray(entry.points) && entry.points.length >= 3) {
+    return {
+      points: entry.points.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })),
+      color: entry.color || PRESET_COLORS[idx % PRESET_COLORS.length],
+    }
+  }
+  if (entry && typeof entry.x === 'number' && typeof entry.y === 'number') {
+    const x = Math.round(entry.x * 1.5)
+    const y = Math.round(entry.y * 1.5)
+    const w = Math.max(6, Math.round((entry.w || 6) * 1.5))
+    const h = Math.max(4, Math.round((entry.h || 4) * 1.5))
+    return {
+      points: rectToPoints(x, y, w, h),
+      color: entry.color || PRESET_COLORS[idx % PRESET_COLORS.length],
+    }
+  }
+  return defaultBoxForIndex(idx)
+}
+
+function polygonBounds(points) {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  for (const p of points) {
+    if (p.x < minX) minX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.x > maxX) maxX = p.x
+    if (p.y > maxY) maxY = p.y
+  }
+  return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY }
+}
+
+function polygonCenter(points) {
+  const sum = points.reduce((acc, p) => ({ x: acc.x + p.x, y: acc.y + p.y }), { x: 0, y: 0 })
+  return { x: sum.x / points.length, y: sum.y / points.length }
 }
 
 export default function Parc({ notify, buildings, onCreateBuilding, navigateBuilding }) {
@@ -37,11 +113,30 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
   const [savedLayout, setSavedLayout] = useState({})
   const [editMode, setEditMode] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
+  const [menuOpenId, setMenuOpenId] = useState(null)
   const [enrollment, setEnrollment] = useState(true)
   const [showRoomModal, setShowRoomModal] = useState(false)
   const [newRoomName, setNewRoomName] = useState('')
   const [roomBuildingId, setRoomBuildingId] = useState('')
+  const [canvasSize, setCanvasSize] = useState({ width: 960, height: 540 })
+
+  const scrollRef = useRef(null)
   const dragRef = useRef(null)
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return undefined
+    const updateSize = () => {
+      setCanvasSize({
+        width: Math.max(480, el.clientWidth),
+        height: Math.max(360, el.clientHeight),
+      })
+    }
+    updateSize()
+    const obs = new ResizeObserver(updateSize)
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
 
   useEffect(() => {
     api.getRooms()
@@ -80,19 +175,10 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
     }
   }, [buildings, selectedId, roomBuildingId])
 
-  const getBox = (buildingId, idx) => {
-    const entry = layout[buildingId]
-    if (entry && typeof entry.x === 'number' && typeof entry.y === 'number') {
-      return {
-        x: Math.max(0, Math.min(GRID_COLS - 3, entry.x)),
-        y: Math.max(0, Math.min(GRID_ROWS - 2, entry.y)),
-        w: Math.max(3, Math.min(GRID_COLS, entry.w || 7)),
-        h: Math.max(2, Math.min(GRID_ROWS, entry.h || 4)),
-        color: entry.color || PRESET_COLORS[idx % PRESET_COLORS.length].hex,
-      }
-    }
-    return defaultBoxForIndex(idx)
-  }
+  const cols = Math.max(24, Math.floor(canvasSize.width / CELL))
+  const rows = Math.max(16, Math.floor(canvasSize.height / CELL))
+
+  const getShape = (buildingId, idx) => normalizeBuildingShape(layout[buildingId], idx)
 
   useEffect(() => {
     const onPointerMove = (e) => {
@@ -100,18 +186,35 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
       if (!d) return
       const dx = Math.round((e.clientX - d.startX) / CELL)
       const dy = Math.round((e.clientY - d.startY) / CELL)
+
       setLayout((prev) => {
-        const cur = prev[d.id] || d.origin
+        const origin = d.origin
         if (d.mode === 'move') {
-          const nx = Math.max(0, Math.min(GRID_COLS - d.origin.w, d.origin.x + dx))
-          const ny = Math.max(0, Math.min(GRID_ROWS - d.origin.h, d.origin.y + dy))
-          return { ...prev, [d.id]: { ...cur, x: nx, y: ny, w: d.origin.w, h: d.origin.h, color: d.origin.color } }
+          const bounds = polygonBounds(origin.points)
+          const clampedDx = Math.max(-bounds.minX, Math.min(cols - bounds.maxX, dx))
+          const clampedDy = Math.max(-bounds.minY, Math.min(rows - bounds.maxY, dy))
+          return {
+            ...prev,
+            [d.id]: {
+              ...origin,
+              points: origin.points.map((p) => ({ x: p.x + clampedDx, y: p.y + clampedDy })),
+            },
+          }
         }
-        const nw = Math.max(3, Math.min(GRID_COLS - d.origin.x, d.origin.w + (d.axis !== 'y' ? dx : 0)))
-        const nh = Math.max(2, Math.min(GRID_ROWS - d.origin.y, d.origin.h + (d.axis !== 'x' ? dy : 0)))
-        return { ...prev, [d.id]: { ...cur, x: d.origin.x, y: d.origin.y, w: nw, h: nh, color: d.origin.color } }
+        if (d.mode === 'vertex') {
+          const pt = origin.points[d.vertexIndex]
+          const nx = Math.max(0, Math.min(cols, pt.x + dx))
+          const ny = Math.max(0, Math.min(rows, pt.y + dy))
+          const nextPts = origin.points.map((p, i) => (i === d.vertexIndex ? { x: nx, y: ny } : p))
+          return {
+            ...prev,
+            [d.id]: { ...origin, points: nextPts },
+          }
+        }
+        return prev
       })
     }
+
     const onPointerUp = () => {
       dragRef.current = null
     }
@@ -121,33 +224,69 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
     }
-  }, [])
+  }, [cols, rows])
 
-  const startDrag = (e, buildingId, idx, mode, axis = 'both') => {
+  const startDrag = (e, buildingId, idx, mode, vertexIndex = null) => {
     if (!editMode) return
     e.stopPropagation()
     e.preventDefault()
     setSelectedId(buildingId)
+    setMenuOpenId(null)
     dragRef.current = {
       id: buildingId,
       mode,
-      axis,
+      vertexIndex,
       startX: e.clientX,
       startY: e.clientY,
-      origin: getBox(buildingId, idx),
+      origin: getShape(buildingId, idx),
     }
+  }
+
+  const insertEdgePoint = (buildingId, idx, edgeIndex) => {
+    const shape = getShape(buildingId, idx)
+    const p1 = shape.points[edgeIndex]
+    const p2 = shape.points[(edgeIndex + 1) % shape.points.length]
+    const mid = { x: Math.round((p1.x + p2.x) / 2), y: Math.round((p1.y + p2.y) / 2) }
+    const nextPts = [...shape.points]
+    nextPts.splice(edgeIndex + 1, 0, mid)
+    setLayout((prev) => ({ ...prev, [buildingId]: { ...shape, points: nextPts } }))
+  }
+
+  const removeVertex = (buildingId, idx, vertexIndex) => {
+    const shape = getShape(buildingId, idx)
+    if (shape.points.length <= 3) {
+      notify('Un bâtiment doit conserver au moins 3 points.', 'warning')
+      return
+    }
+    const nextPts = shape.points.filter((_, i) => i !== vertexIndex)
+    setLayout((prev) => ({ ...prev, [buildingId]: { ...shape, points: nextPts } }))
+  }
+
+  const applyPresetShape = (buildingId, idx, preset) => {
+    const shape = getShape(buildingId, idx)
+    const b = polygonBounds(shape.points)
+    const w = Math.max(6, b.w)
+    const h = Math.max(4, b.h)
+    const x = Math.min(cols - w, Math.max(0, b.minX))
+    const y = Math.min(rows - h, Math.max(0, b.minY))
+    const nextPts = preset === 'l'
+      ? lShapePoints(x, y, w, h)
+      : (preset === 'diag' ? diagonalPoints(x, y, w, h) : rectToPoints(x, y, w, h))
+    setLayout((prev) => ({ ...prev, [buildingId]: { ...shape, points: nextPts } }))
+    setMenuOpenId(null)
   }
 
   const handleSaveLayout = async () => {
     const full = {}
     buildings.forEach((b, idx) => {
-      full[b.id] = getBox(b.id, idx)
+      full[b.id] = getShape(b.id, idx)
     })
     try {
       await api.saveBuildingsLayout(full)
       setLayout(full)
       setSavedLayout(full)
       setEditMode(false)
+      setMenuOpenId(null)
       notify('Plan des bâtiments enregistré.', 'success')
     } catch (err) {
       notify(err.message || 'Impossible de sauvegarder le plan.', 'danger')
@@ -157,6 +296,7 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
   const handleCancelEdit = () => {
     setLayout(savedLayout)
     setEditMode(false)
+    setMenuOpenId(null)
   }
 
   const handleToggleEnrollment = async (nextValue) => {
@@ -220,14 +360,14 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [selectedBuilding, rooms, machines]
   )
-  const selectedBox = selectedBuilding ? getBox(selectedBuilding.id, Math.max(0, selectedIndex)) : null
+  const selectedShape = selectedBuilding ? getShape(selectedBuilding.id, Math.max(0, selectedIndex)) : null
 
   return (
     <>
       <div className="fleet-split">
         <Card
           title="Plan de l'établissement"
-          subtitle={editMode ? 'Déplacez et redimensionnez les bâtiments sur la grille' : `${buildings.length} bâtiment(s)`}
+          subtitle={editMode ? 'Glissez les bâtiments ou déplacez les points pour créer des angles et diagonales' : `${buildings.length} bâtiment(s)`}
           actions={
             <div className="fleet-header-actions">
               <div className="inline-toggle">
@@ -249,62 +389,130 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
             </div>
           }
         >
-          <div className="fleet-canvas-scroll">
+          <div className="fleet-canvas-scroll" ref={scrollRef} onClick={() => setMenuOpenId(null)}>
             {buildings.length === 0 ? (
               <EmptyState icon="building" title="Aucun bâtiment" description="Ajoutez un bâtiment pour commencer votre plan." compact />
             ) : (
               <div
                 className={`fleet-canvas ${editMode ? 'is-editing' : ''}`}
                 style={{
-                  width: GRID_COLS * CELL,
-                  height: GRID_ROWS * CELL,
+                  width: cols * CELL,
+                  height: rows * CELL,
                   backgroundSize: `${CELL}px ${CELL}px`,
                 }}
-                onClick={() => !editMode && setSelectedId(null)}
               >
+                <svg
+                  className="fleet-svg-layer"
+                  width={cols * CELL}
+                  height={rows * CELL}
+                  viewBox={`0 0 ${cols * CELL} ${rows * CELL}`}
+                >
+                  {buildings.map((b, idx) => {
+                    const shape = getShape(b.id, idx)
+                    const isSel = selectedBuilding?.id === b.id
+                    const ptsAttr = shape.points.map((p) => `${p.x * CELL},${p.y * CELL}`).join(' ')
+                    return (
+                      <g key={b.id}>
+                        <polygon
+                          points={ptsAttr}
+                          className={`fleet-polygon ${isSel ? 'selected' : ''} ${editMode ? 'editable' : ''}`}
+                          style={{
+                            '--block-color': shape.color,
+                            fill: isSel ? `${shape.color}26` : `${shape.color}14`,
+                            stroke: shape.color,
+                            strokeWidth: isSel ? 2.5 : 1.5,
+                          }}
+                          onPointerDown={(e) => startDrag(e, b.id, idx, 'move')}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setSelectedId(b.id)
+                          }}
+                          onDoubleClick={() => !editMode && navigateBuilding(b)}
+                        />
+
+                        {editMode && isSel && shape.points.map((pt, eIdx) => {
+                          const nextPt = shape.points[(eIdx + 1) % shape.points.length]
+                          const mx = ((pt.x + nextPt.x) / 2) * CELL
+                          const my = ((pt.y + nextPt.y) / 2) * CELL
+                          return (
+                            <g
+                              key={`mid-${eIdx}`}
+                              className="fleet-mid-handle"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                insertEdgePoint(b.id, idx, eIdx)
+                              }}
+                            >
+                              <circle cx={mx} cy={my} r={6} />
+                              <text x={mx} y={my + 3.5} textAnchor="middle">+</text>
+                            </g>
+                          )
+                        })}
+
+                        {editMode && isSel && shape.points.map((pt, vIdx) => (
+                          <circle
+                            key={`v-${vIdx}`}
+                            cx={pt.x * CELL}
+                            cy={pt.y * CELL}
+                            r={6.5}
+                            className="fleet-vertex-handle"
+                            style={{ stroke: shape.color }}
+                            onPointerDown={(e) => startDrag(e, b.id, idx, 'vertex', vIdx)}
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              removeVertex(b.id, idx, vIdx)
+                            }}
+                          >
+                            <title>Glisser pour déplacer · Clic droit pour supprimer</title>
+                          </circle>
+                        ))}
+                      </g>
+                    )
+                  })}
+                </svg>
+
                 {buildings.map((b, idx) => {
-                  const box = getBox(b.id, idx)
+                  const shape = getShape(b.id, idx)
                   const stats = buildingStats(b.id)
+                  const center = polygonCenter(shape.points)
                   const isSel = selectedBuilding?.id === b.id
                   return (
                     <div
-                      key={b.id}
-                      role="button"
-                      tabIndex={0}
-                      className={`fleet-block ${isSel ? 'selected' : ''} ${editMode ? 'editable' : ''}`}
+                      key={`lbl-${b.id}`}
+                      className={`fleet-label-card ${isSel ? 'selected' : ''}`}
                       style={{
-                        left: box.x * CELL,
-                        top: box.y * CELL,
-                        width: box.w * CELL,
-                        height: box.h * CELL,
-                        '--block-color': box.color,
+                        left: center.x * CELL,
+                        top: center.y * CELL,
                       }}
-                      onPointerDown={(e) => startDrag(e, b.id, idx, 'move')}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setSelectedId(b.id)
-                      }}
-                      onDoubleClick={() => !editMode && navigateBuilding(b)}
                     >
-                      <div className="fleet-block-bar" />
-                      <div className="fleet-block-inner">
-                        <div className="fleet-block-head">
-                          <strong>{b.name}</strong>
-                          <span className={`fleet-dot ${stats.issues > 0 ? 'warn' : (stats.machinesCount > 0 ? 'ok' : 'idle')}`} />
-                        </div>
-                        <div className="fleet-block-meta">
-                          <span>{stats.roomsCount} salle{stats.roomsCount > 1 ? 's' : ''}</span>
-                          <span>·</span>
-                          <span>{stats.onlineCount}/{stats.machinesCount} PC</span>
-                        </div>
+                      <div className="fleet-label-head">
+                        <span className={`fleet-dot ${stats.issues > 0 ? 'warn' : (stats.machinesCount > 0 ? 'ok' : 'idle')}`} />
+                        <strong>{b.name}</strong>
+                        {editMode && (
+                          <button
+                            type="button"
+                            className="fleet-more-btn"
+                            title="Forme du bâtiment"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedId(b.id)
+                              setMenuOpenId(menuOpenId === b.id ? null : b.id)
+                            }}
+                          >
+                            <Icon name="more" size={11} />
+                          </button>
+                        )}
                       </div>
+                      <small>{stats.roomsCount} s. · {stats.onlineCount}/{stats.machinesCount} PC</small>
 
-                      {editMode && (
-                        <>
-                          <div className="fleet-handle handle-e" onPointerDown={(e) => startDrag(e, b.id, idx, 'resize', 'x')} />
-                          <div className="fleet-handle handle-s" onPointerDown={(e) => startDrag(e, b.id, idx, 'resize', 'y')} />
-                          <div className="fleet-handle handle-se" onPointerDown={(e) => startDrag(e, b.id, idx, 'resize', 'both')} />
-                        </>
+                      {editMode && menuOpenId === b.id && (
+                        <div className="fleet-shape-menu" onClick={(e) => e.stopPropagation()}>
+                          <button type="button" onClick={() => applyPresetShape(b.id, idx, 'rect')}>Rectangle</button>
+                          <button type="button" onClick={() => applyPresetShape(b.id, idx, 'l')}>Bâtiment en angle (L)</button>
+                          <button type="button" onClick={() => applyPresetShape(b.id, idx, 'diag')}>Forme diagonale</button>
+                          <button type="button" onClick={() => { insertEdgePoint(b.id, idx, 0); setMenuOpenId(null) }}>+ Ajouter un point</button>
+                        </div>
                       )}
                     </div>
                   )
@@ -351,24 +559,43 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
                 </div>
               </div>
 
-              {editMode && selectedBox && (
+              {editMode && selectedShape && (
                 <div className="fleet-color-section">
-                  <span className="info-label">Couleur & taille ({selectedBox.w} × {selectedBox.h} cases)</span>
+                  <div className="fleet-color-head">
+                    <span className="info-label">Couleur & Forme ({selectedShape.points.length} pts)</span>
+                    <input
+                      type="color"
+                      className="fleet-color-picker"
+                      value={selectedShape.color}
+                      title="Couleur personnalisée"
+                      onChange={(e) => setLayout((prev) => ({
+                        ...prev,
+                        [selectedBuilding.id]: { ...selectedShape, color: e.target.value },
+                      }))}
+                    />
+                  </div>
                   <div className="fleet-color-swatches">
-                    {PRESET_COLORS.map((c) => (
+                    {PRESET_COLORS.map((hex) => (
                       <button
-                        key={c.id}
+                        key={hex}
                         type="button"
-                        className={`fleet-swatch ${selectedBox.color === c.hex ? 'active' : ''}`}
-                        style={{ background: c.hex }}
-                        title={c.label}
+                        className={`fleet-swatch ${selectedShape.color === hex ? 'active' : ''}`}
+                        style={{ background: hex }}
                         onClick={() => setLayout((prev) => ({
                           ...prev,
-                          [selectedBuilding.id]: { ...selectedBox, color: c.hex },
+                          [selectedBuilding.id]: { ...selectedShape, color: hex },
                         }))}
                       />
                     ))}
                   </div>
+                  <div className="fleet-preset-row">
+                    <Button size="sm" onClick={() => applyPresetShape(selectedBuilding.id, Math.max(0, selectedIndex), 'rect')}>Rectangle</Button>
+                    <Button size="sm" onClick={() => applyPresetShape(selectedBuilding.id, Math.max(0, selectedIndex), 'l')}>Angle (L)</Button>
+                    <Button size="sm" onClick={() => applyPresetShape(selectedBuilding.id, Math.max(0, selectedIndex), 'diag')}>Diagonal</Button>
+                  </div>
+                  <small className="muted" style={{ display: 'block', marginTop: 6, fontSize: 10.5 }}>
+                    Astuce : cliquez sur « + » sur un côté pour ajouter un point, clic droit sur un point pour le retirer.
+                  </small>
                 </div>
               )}
 
