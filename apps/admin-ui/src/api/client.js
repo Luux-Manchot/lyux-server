@@ -120,6 +120,30 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ building_id: buildingId, layout }),
     }),
+  getMachinesLayout: (roomId) =>
+    apiRequest(roomId ? `/api/v1/machines/layout?room_id=${encodeURIComponent(roomId)}` : '/api/v1/machines/layout'),
+  saveMachinesLayout: (roomId, layout) =>
+    apiRequest('/api/v1/machines/layout', {
+      method: 'PUT',
+      body: JSON.stringify({ room_id: roomId, layout }),
+    }),
+  updateMachineMeta: (hostname, meta) =>
+    apiRequest(`/api/v1/machines/${encodeURIComponent(hostname)}/meta`, {
+      method: 'PUT',
+      body: JSON.stringify(meta),
+    }),
+  getMachinesLayout: (roomId) =>
+    apiRequest(roomId ? `/api/v1/machines/layout?room_id=${encodeURIComponent(roomId)}` : '/api/v1/machines/layout'),
+  saveMachinesLayout: (roomId, layout) =>
+    apiRequest('/api/v1/machines/layout', {
+      method: 'PUT',
+      body: JSON.stringify({ room_id: roomId, layout }),
+    }),
+  updateMachineMeta: (hostname, meta) =>
+    apiRequest(`/api/v1/machines/${encodeURIComponent(hostname)}/meta`, {
+      method: 'PUT',
+      body: JSON.stringify(meta),
+    }),
   createRoom: (payload) =>
     apiRequest('/api/v1/rooms', {
       method: 'POST',

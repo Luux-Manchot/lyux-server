@@ -1130,7 +1130,42 @@ def list_machines(
     building_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    return [machine_record_to_dict(m) for m in get_machines(db, room_id, building_id)]
+    state = _load_admin_state()
+    meta_map = state.get("machines_meta", {}) if isinstance(state, dict) else {}
+    items = []
+    for m in get_machines(db, room_id, building_id):
+        d = machine_record_to_dict(m)
+        meta = meta_map.get(d.get("hostname"), {}) if isinstance(meta_map, dict) else {}
+        if isinstance(meta, dict):
+            d["screen_number"] = meta.get("screen_number", "")
+            d["pc_date"] = meta.get("pc_date", "")
+            d["screen_date"] = meta.get("screen_date", "")
+            d["notes"] = meta.get("notes", "")
+        else:
+            d["screen_number"] = ""
+            d["pc_date"] = ""
+            d["screen_date"] = ""
+            d["notes"] = ""
+        items.append(d)
+    return items
+
+
+@app.put("/api/v1/machines/{hostname}/meta")
+def update_machine_meta(hostname: str, req: Dict[str, Any]):
+    """Persiste les informations complémentaires d'un poste (n° écran, dates, notes)."""
+    state = _load_admin_state()
+    meta_map = state.setdefault("machines_meta", {})
+    if not isinstance(meta_map, dict):
+        meta_map = {}
+        state["machines_meta"] = meta_map
+    meta_map[hostname] = {
+        "screen_number": str(req.get("screen_number") or "").strip(),
+        "pc_date": str(req.get("pc_date") or "").strip(),
+        "screen_date": str(req.get("screen_date") or "").strip(),
+        "notes": str(req.get("notes") or "").strip(),
+    }
+    _save_admin_state(state)
+    return {"success": True, "hostname": hostname, "meta": meta_map[hostname]}
 
 @app.put("/api/v1/machines/{hostname}/move")
 def move_machine(hostname: str, req: MoveMachineRequest, db: Session = Depends(get_db)):
@@ -2778,6 +2813,36 @@ def save_rooms_layout(req: Dict[str, Any]):
         state["rooms_layout"] = layout
     _save_admin_state(state)
     return {"success": True, "layout": all_layouts.get(building_id, {}) if building_id else state["rooms_layout"]}
+
+
+@app.get("/api/v1/machines/layout")
+def get_machines_layout(room_id: Optional[str] = None):
+    """Retourne le plan 2D des postes (par salle si précisé)."""
+    state = _load_admin_state()
+    all_layouts = state.get("machines_layout", {})
+    if not isinstance(all_layouts, dict):
+        all_layouts = {}
+    if room_id:
+        return {"layout": all_layouts.get(room_id, {})}
+    return {"layout": all_layouts}
+
+
+@app.put("/api/v1/machines/layout")
+def save_machines_layout(req: Dict[str, Any]):
+    """Persiste le plan 2D des postes d'une salle."""
+    state = _load_admin_state()
+    all_layouts = state.setdefault("machines_layout", {})
+    if not isinstance(all_layouts, dict):
+        all_layouts = {}
+        state["machines_layout"] = all_layouts
+    room_id = req.get("room_id") if isinstance(req, dict) else None
+    layout = req.get("layout") if isinstance(req, dict) and isinstance(req.get("layout"), dict) else {}
+    if room_id:
+        all_layouts[room_id] = layout
+    else:
+        state["machines_layout"] = layout
+    _save_admin_state(state)
+    return {"success": True, "layout": all_layouts.get(room_id, {}) if room_id else state["machines_layout"]}
 
 
 # Inventaire complet des machines avec détection en temps réel (ping + versions + sessions)

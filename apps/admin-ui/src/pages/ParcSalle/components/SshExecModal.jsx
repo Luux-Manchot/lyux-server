@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Badge, Button, Modal } from '../../../components.jsx'
 import { api } from '../../../api/client.js'
 
@@ -10,12 +10,24 @@ const QUICK_COMMANDS = [
   { label: 'Éteindre', cmd: 'sudo /sbin/shutdown -h now' },
 ]
 
-export default function SshExecModal({ open, onClose, room, machines, currentUser, notify }) {
+export default function SshExecModal({ open, onClose, room, machines, initialHost = '', currentUser, notify }) {
   const [targetMode, setTargetMode] = useState('room') // 'room' | 'single'
   const [selectedHost, setSelectedHost] = useState('')
   const [command, setCommand] = useState('uptime')
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState([])
+
+  useEffect(() => {
+    if (!open) return
+    if (initialHost) {
+      setTargetMode('single')
+      setSelectedHost(initialHost)
+    } else {
+      setTargetMode('room')
+      setSelectedHost(machines[0]?.hostname || '')
+    }
+    setResults([])
+  }, [open, initialHost, machines])
 
   const actorName = currentUser?.username || 'admin'
   const actorRole = currentUser?.is_supreme ? 'Suprême' : (currentUser?.effective_role || 'admin')
@@ -50,9 +62,9 @@ export default function SshExecModal({ open, onClose, room, machines, currentUse
     <Modal
       open={open}
       onClose={onClose}
-      title={`Administration SSH — Salle ${room?.id || ''}`}
+      title={`Console SSH — Salle ${room?.name || room?.id || ''}`}
       subtitle={`Certificat éphémère (60s) signé pour : ${actorName} (${actorRole})`}
-      width="720px"
+      width="760px"
       footer={
         <>
           <Button onClick={onClose}>Fermer</Button>
@@ -62,7 +74,7 @@ export default function SshExecModal({ open, onClose, room, machines, currentUse
         </>
       }
     >
-      <form onSubmit={handleExec} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <form onSubmit={handleExec} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <Badge tone={sshReadyCount > 0 ? 'success' : 'warning'} dot>
             {sshReadyCount}/{machines.length} poste(s) avec SSH CA activé
@@ -113,27 +125,21 @@ export default function SshExecModal({ open, onClose, room, machines, currentUse
         />
 
         {results.length > 0 && (
-          <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div className="ssh-console-box">
             {results.map((r) => (
-              <div
-                key={r.hostname}
-                style={{
-                  border: '1px solid var(--border, #e2e8f0)',
-                  borderRadius: 8,
-                  padding: '8px 12px',
-                  fontSize: 12,
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <strong>{r.hostname} <span className="muted">({r.ip || '—'})</span></strong>
+              <div className="ssh-console-entry" key={r.hostname}>
+                <div className="ssh-console-head">
+                  <strong>{actorName}@{r.hostname} ({r.ip || '—'})</strong>
                   <Badge tone={r.ok ? 'success' : 'danger'}>
                     {r.ok ? `OK (${r.duration_ms}ms)` : `Erreur (${r.exit_code})`}
                   </Badge>
                 </div>
-                {(r.stdout || r.stderr) && (
-                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11, opacity: 0.9 }}>
+                {(r.stdout || r.stderr) ? (
+                  <pre className="ssh-console-pre">
                     {[r.stdout, r.stderr].filter(Boolean).join('\n')}
                   </pre>
+                ) : (
+                  <pre className="ssh-console-pre" style={{ opacity: 0.6 }}>(aucune sortie)</pre>
                 )}
               </div>
             ))}
