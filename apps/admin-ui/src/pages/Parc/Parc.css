@@ -232,6 +232,46 @@
   background: var(--surface-2);
 }
 
+.fleet-edit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fleet-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fleet-edit-input,
+.fleet-edit-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  font-family: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+
+.fleet-edit-input:focus,
+.fleet-edit-textarea:focus {
+  border-color: var(--accent);
+}
+
+.fleet-edit-textarea {
+  resize: vertical;
+  min-height: 48px;
+}
+
 .fleet-color-head {
   display: flex;
   align-items: center;

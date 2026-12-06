@@ -286,41 +286,13 @@ SYSTEM_SETTINGS = {
 }
 
 BUILDINGS_CATALOG = {
-    "BAT-A": {
-        "id": "BAT-A",
-        "name": "Bâtiment A",
-        "description": "Administration et accueil"
-    },
-    "BAT-B": {
-        "id": "BAT-B",
-        "name": "Bâtiment B",
-        "description": "Enseignement général et NSI"
-    },
-    "BAT-C": {
-        "id": "BAT-C",
-        "name": "Bâtiment C",
-        "description": "Pôle Sciences et Informatique"
-    },
-    "BAT-D": {
-        "id": "BAT-D",
-        "name": "Bâtiment D",
-        "description": "Ateliers technologiques et laboratoires"
-    },
-    "BAT-E": {
-        "id": "BAT-E",
-        "name": "Bâtiment E",
-        "description": "Arts et langues vivantes"
-    },
-    "BAT-F": {
-        "id": "BAT-F",
-        "name": "Bâtiment F",
-        "description": "CDI et espace multimédia"
-    },
-    "BAT-G": {
-        "id": "BAT-G",
-        "name": "Bâtiment G",
-        "description": "Gymnase et vie associative"
-    }
+    "BAT-A": {"id": "BAT-A", "name": "Bâtiment A", "description": ""},
+    "BAT-B": {"id": "BAT-B", "name": "Bâtiment B", "description": ""},
+    "BAT-C": {"id": "BAT-C", "name": "Bâtiment C", "description": ""},
+    "BAT-D": {"id": "BAT-D", "name": "Bâtiment D", "description": ""},
+    "BAT-E": {"id": "BAT-E", "name": "Bâtiment E", "description": ""},
+    "BAT-F": {"id": "BAT-F", "name": "Bâtiment F", "description": ""},
+    "BAT-G": {"id": "BAT-G", "name": "Bâtiment G", "description": ""},
 }
 
 ROOM_CATALOG = {
@@ -1051,7 +1023,17 @@ def parc_enroll(req: FlexibleEnrollRequest, db: Session = Depends(get_db)):
 # --- GESTION DES BÂTIMENTS ---
 @app.get("/api/v1/buildings")
 def list_buildings():
-    return list(BUILDINGS_CATALOG.values())
+    state = _load_admin_state()
+    meta = state.get("buildings_meta") or {}
+    out = []
+    for b in BUILDINGS_CATALOG.values():
+        override = meta.get(b["id"]) or {}
+        out.append({
+            "id": b["id"],
+            "name": override.get("name", b["name"]),
+            "description": override.get("description", b.get("description", "")),
+        })
+    return out
 
 @app.post("/api/v1/buildings")
 def create_or_update_building(req: CreateBuildingRequest):
@@ -1061,6 +1043,10 @@ def create_or_update_building(req: CreateBuildingRequest):
         "name": req.name.strip(),
         "description": req.description or ""
     }
+    state = _load_admin_state()
+    meta = state.setdefault("buildings_meta", {})
+    meta[b_id] = {"name": req.name.strip(), "description": req.description or ""}
+    _save_admin_state(state)
     return {"success": True, "building": BUILDINGS_CATALOG[b_id]}
 
 @app.delete("/api/v1/buildings/{building_id}")

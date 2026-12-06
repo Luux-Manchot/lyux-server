@@ -132,14 +132,14 @@ function roundedPolygonPath(pointsPx, radius = 9) {
   return parts.join(' ')
 }
 
-export default function Parc({ notify, buildings, onCreateBuilding, navigateBuilding }) {
+export default function Parc({ notify, buildings, onCreateBuilding, onBuildingsChanged, navigateBuilding }) {
   const [rooms, setRooms] = useState([])
   const [machines, setMachines] = useState([])
   const [layout, setLayout] = useState({})
   const [savedLayout, setSavedLayout] = useState({})
   const [editMode, setEditMode] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
-  const [menuOpenId, setMenuOpenId] = useState(null)
+  const [buildingDrafts, setBuildingDrafts] = useState({})
   const [enrollment, setEnrollment] = useState(true)
   const [showRoomModal, setShowRoomModal] = useState(false)
   const [newRoomName, setNewRoomName] = useState('')
@@ -257,7 +257,6 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
     e.stopPropagation()
     e.preventDefault()
     setSelectedId(buildingId)
-    setMenuOpenId(null)
     dragRef.current = {
       id: buildingId,
       mode,
@@ -299,7 +298,6 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
       ? lShapePoints(x, y, w, h)
       : (preset === 'diag' ? diagonalPoints(x, y, w, h) : rectToPoints(x, y, w, h))
     setLayout((prev) => ({ ...prev, [buildingId]: { ...shape, points: nextPts } }))
-    setMenuOpenId(null)
   }
 
   const handleSaveLayout = async () => {
@@ -309,10 +307,28 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
     })
     try {
       await api.saveBuildingsLayout(full)
+      const metaUpdates = Object.entries(buildingDrafts).filter(([id, draft]) => {
+        const orig = buildings.find((b) => b.id === id)
+        if (!orig) return false
+        const nextName = draft.name.trim() || orig.name
+        const nextDesc = draft.description.trim()
+        return nextName !== orig.name || nextDesc !== (orig.description || '')
+      })
+      for (const [id, draft] of metaUpdates) {
+        const orig = buildings.find((b) => b.id === id)
+        await api.createBuilding({
+          id,
+          name: draft.name.trim() || orig.name,
+          description: draft.description.trim(),
+        })
+      }
+      if (metaUpdates.length > 0) {
+        await onBuildingsChanged?.()
+      }
       setLayout(full)
       setSavedLayout(full)
+      setBuildingDrafts({})
       setEditMode(false)
-      setMenuOpenId(null)
       notify('Plan des bâtiments enregistré.', 'success')
     } catch (err) {
       notify(err.message || 'Impossible de sauvegarder le plan.', 'danger')
@@ -321,8 +337,8 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
 
   const handleCancelEdit = () => {
     setLayout(savedLayout)
+    setBuildingDrafts({})
     setEditMode(false)
-    setMenuOpenId(null)
   }
 
   const handleToggleEnrollment = async (nextValue) => {
@@ -415,7 +431,7 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
             </div>
           }
         >
-          <div className="fleet-canvas-scroll" ref={scrollRef} onClick={() => setMenuOpenId(null)}>
+          <div className="fleet-canvas-scroll" ref={scrollRef}>
             {buildings.length === 0 ? (
               <EmptyState icon="building" title="Aucun bâtiment" description="Ajoutez un bâtiment pour commencer votre plan." compact />
             ) : (
@@ -537,31 +553,8 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
                       <div className="fleet-label-head">
                         <span className={`fleet-dot ${stats.issues > 0 ? 'warn' : (stats.machinesCount > 0 ? 'ok' : 'idle')}`} />
                         <strong>{b.name}</strong>
-                        {editMode && (
-                          <button
-                            type="button"
-                            className="fleet-more-btn"
-                            title="Forme du bâtiment"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setSelectedId(b.id)
-                              setMenuOpenId(menuOpenId === b.id ? null : b.id)
-                            }}
-                          >
-                            <Icon name="more" size={11} />
-                          </button>
-                        )}
                       </div>
                       <small>{stats.roomsCount} s. · {stats.onlineCount}/{stats.machinesCount} PC</small>
-
-                      {editMode && menuOpenId === b.id && (
-                        <div className="fleet-shape-menu" onClick={(e) => e.stopPropagation()}>
-                          <button type="button" onClick={() => applyPresetShape(b.id, idx, 'rect')}>Rectangle</button>
-                          <button type="button" onClick={() => applyPresetShape(b.id, idx, 'l')}>Bâtiment en angle (L)</button>
-                          <button type="button" onClick={() => applyPresetShape(b.id, idx, 'diag')}>Forme diagonale</button>
-                          <button type="button" onClick={() => { insertEdgePoint(b.id, idx, 0); setMenuOpenId(null) }}>+ Ajouter un point</button>
-                        </div>
-                      )}
                     </div>
                   )
                 })}
@@ -571,8 +564,8 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
         </Card>
 
         <Card
-          title={selectedBuilding ? selectedBuilding.name : 'Détails du bâtiment'}
-          subtitle={selectedBuilding ? (selectedBuilding.description || selectedBuilding.id) : 'Sélectionnez un bâtiment'}
+          title={selectedBuilding ? (editMode ? (buildingDrafts[selectedBuilding.id]?.name ?? selectedBuilding.name) : selectedBuilding.name) : 'Détails du bâtiment'}
+          subtitle={selectedBuilding ? ((editMode ? (buildingDrafts[selectedBuilding.id]?.description ?? selectedBuilding.description) : selectedBuilding.description) || selectedBuilding.id) : 'Sélectionnez un bâtiment'}
         >
           {!selectedBuilding || !selectedStats ? (
             <EmptyState icon="building" title="Aucun bâtiment sélectionné" description="Cliquez sur une zone du plan pour voir ses informations." compact />
@@ -609,6 +602,46 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
 
               {editMode && selectedShape && (
                 <div className="fleet-color-section">
+                  <div className="fleet-edit-fields">
+                    <label className="fleet-edit-field">
+                      <span className="info-label">Nom du bâtiment</span>
+                      <input
+                        type="text"
+                        className="fleet-edit-input"
+                        value={buildingDrafts[selectedBuilding.id]?.name ?? selectedBuilding.name ?? ''}
+                        placeholder="Ex. Bâtiment A"
+                        onChange={(e) => {
+                          const value = e.target.value
+                          setBuildingDrafts((prev) => ({
+                            ...prev,
+                            [selectedBuilding.id]: {
+                              name: value,
+                              description: prev[selectedBuilding.id]?.description ?? selectedBuilding.description ?? '',
+                            },
+                          }))
+                        }}
+                      />
+                    </label>
+                    <label className="fleet-edit-field">
+                      <span className="info-label">Description</span>
+                      <textarea
+                        className="fleet-edit-textarea"
+                        rows={2}
+                        value={buildingDrafts[selectedBuilding.id]?.description ?? selectedBuilding.description ?? ''}
+                        placeholder="Description du bâtiment (optionnel)..."
+                        onChange={(e) => {
+                          const value = e.target.value
+                          setBuildingDrafts((prev) => ({
+                            ...prev,
+                            [selectedBuilding.id]: {
+                              name: prev[selectedBuilding.id]?.name ?? selectedBuilding.name ?? '',
+                              description: value,
+                            },
+                          }))
+                        }}
+                      />
+                    </label>
+                  </div>
                   <div className="fleet-color-head">
                     <span className="info-label">Couleur & Forme ({selectedShape.points.length} pts)</span>
                     <input
@@ -671,6 +704,7 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
                   onClick={async () => {
                     try {
                       await api.deleteBuilding(selectedBuilding.id)
+                      await onBuildingsChanged?.()
                       notify(`Bâtiment ${selectedBuilding.name} supprimé.`, 'info')
                     } catch (err) {
                       notify(err.message || 'Impossible de supprimer ce bâtiment.', 'danger')

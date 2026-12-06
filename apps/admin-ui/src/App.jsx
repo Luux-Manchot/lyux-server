@@ -388,7 +388,7 @@ export default function App() {
     const payload = {
       id,
       name,
-      description: 'Ajouté depuis la console d’administration.',
+      description: '',
     }
     try {
       const res = await api.createBuilding(payload)
@@ -837,6 +837,7 @@ export default function App() {
                 navigateRoom={navigateRoom}
                 buildings={buildings}
                 onCreateBuilding={openBuildingModal}
+                onBuildingsChanged={refreshServerData}
                 currentUser={user}
                 permissions={userPerms || {}}
                 initialRoleFilter={usersRoleFilterIntent}
