@@ -1,19 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import { Button, Card } from '../../components.jsx'
-import { Icon } from '../../icons.jsx'
+import { Button, PageActions } from '../../components.jsx'
 import { api } from '../../api/client.js'
 import GeneralTab from './components/GeneralTab.jsx'
 import UpdatesTab from './components/UpdatesTab.jsx'
 import SecurityTab from './components/SecurityTab.jsx'
 import APropos from '../APropos/index.jsx'
 import './Reglages.css'
-
-const CATEGORIES = [
-  { id: 'general', label: 'Établissement', subtitle: 'Nom, UAI, domaine, année scolaire', icon: 'graduation' },
-  { id: 'mises-a-jour', label: 'Mises à jour', subtitle: 'Enrôlement, canal et fenêtre', icon: 'download' },
-  { id: 'securite', label: 'Sécurité', subtitle: 'Rétention, maintenance et accès', icon: 'shield' },
-  { id: 'apropos', label: 'À propos', subtitle: 'LyuX, FlowCreativeStudio et objectif', icon: 'info' },
-]
 
 const DEFAULT_FORM_SETTINGS = {
   schoolName: 'Lycée Opération Manchot',
@@ -31,7 +23,6 @@ const DEFAULT_FORM_SETTINGS = {
 }
 
 export default function Reglages({ notify, onSetupSaved }) {
-  const [category, setCategory] = useState('general')
   const [form, setForm] = useState(DEFAULT_FORM_SETTINGS)
   const [setupSnapshot, setSetupSnapshot] = useState(null)
   const [maintenance, setMaintenance] = useState(false)
@@ -93,60 +84,29 @@ export default function Reglages({ notify, onSetupSaved }) {
     }
   }
 
-  const activeCategory = CATEGORIES.find((c) => c.id === category) || CATEGORIES[0]
-
   return (
-    <div className="reglages-split">
-      <Card title="Paramètres" subtitle={`${CATEGORIES.length} catégories`}>
-        <div className="reglages-cat-list">
-          {CATEGORIES.map((cat) => (
-            <button
-              type="button"
-              key={cat.id}
-              className={`reglages-cat-item ${category === cat.id ? 'selected' : ''}`}
-              onClick={() => setCategory(cat.id)}
-            >
-              <span className="reglages-cat-icon">
-                <Icon name={cat.icon} size={16} />
-              </span>
-              <div className="reglages-cat-meta">
-                <strong>{cat.label}</strong>
-                <small>{cat.subtitle}</small>
-              </div>
-            </button>
-          ))}
-        </div>
-      </Card>
+    <>
+      <PageActions>
+        <Button icon="refresh" onClick={() => { setForm(DEFAULT_FORM_SETTINGS); notify('Valeurs réinitialisées.', 'info') }}>
+          Réinitialiser
+        </Button>
+        <Button variant="primary" icon="save" onClick={handleSave}>
+          Enregistrer
+        </Button>
+      </PageActions>
 
-      <Card
-        title={activeCategory.label}
-        subtitle={activeCategory.subtitle}
-        actions={category !== 'apropos' && (
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button size="sm" icon="refresh" onClick={() => { setForm(DEFAULT_FORM_SETTINGS); notify('Valeurs réinitialisées.', 'info') }}>
-              Réinitialiser
-            </Button>
-            <Button size="sm" variant="primary" icon="save" onClick={handleSave}>
-              Enregistrer
-            </Button>
-          </div>
-        )}
-      >
-        <div className="reglages-detail-scroll">
-          {category === 'general' && <GeneralTab form={form} set={set} />}
-          {category === 'mises-a-jour' && <UpdatesTab form={form} set={set} notify={notify} />}
-          {category === 'securite' && (
-            <SecurityTab
-              form={form}
-              set={set}
-              notify={notify}
-              maintenance={maintenance}
-              setMaintenance={setMaintenance}
-            />
-          )}
-          {category === 'apropos' && <APropos />}
-        </div>
-      </Card>
-    </div>
+      <div className="reglages-stack">
+        <GeneralTab form={form} set={set} />
+        <UpdatesTab form={form} set={set} notify={notify} />
+        <SecurityTab
+          form={form}
+          set={set}
+          notify={notify}
+          maintenance={maintenance}
+          setMaintenance={setMaintenance}
+        />
+        <APropos />
+      </div>
+    </>
   )
 }
