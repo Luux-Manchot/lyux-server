@@ -275,6 +275,7 @@ export const api = {
   // Profils globaux (lycée)
   getProfiles: () => apiRequest('/api/v1/profiles'),
   getDesktopPolicy: () => apiRequest('/api/v1/profiles/desktop-policy'),
+  getDefaultWelcomeApp: () => apiRequest('/api/v1/profiles/welcome-app/default'),
   updateDesktopPolicy: (payload) =>
     apiRequest('/api/v1/profiles/desktop-policy', {
       method: 'PUT',

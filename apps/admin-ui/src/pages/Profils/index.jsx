@@ -16,18 +16,6 @@ import ThemeStoreModal from './ThemeStoreModal.jsx'
 import DesktopPreview, { WALLPAPER_PRESETS } from './components/DesktopPreview.jsx'
 import './Profils.css'
 
-const DEFAULT_WELCOME_CODE = `#!/usr/bin/env python3
-# Script de bienvenue LyuX exécuté à l'ouverture de session
-import os, subprocess
-
-USER = os.environ.get("USER", "eleve")
-subprocess.Popen([
-    "kdialog",
-    "--title", "Bienvenue sur LyuX",
-    "--msgbox", f"Bonjour {USER} ! Bienvenue sur le poste du lycée.\\nEn cas de souci, contactez le support."
-])
-`
-
 const SCOPE_LABELS = {
   global: 'Global lycée',
   school: 'Établissement',
@@ -170,8 +158,8 @@ export default function Profils({ notify, navigate, permissions = {} }) {
   const [taskbarPosition, setTaskbarPosition] = useState('bottom')
   const [welcomeScript, setWelcomeScript] = useState({
     enabled: true,
-    name: 'Script de bienvenue LyuX',
-    code: DEFAULT_WELCOME_CODE,
+    name: 'Bienvenue LyuX (PyQt6)',
+    code: '',
   })
   const [availableLoginThemes, setAvailableLoginThemes] = useState([
     { id: 'lyux-sddm', name: 'LyuX SDDM (Défaut)' },
@@ -242,8 +230,8 @@ export default function Profils({ notify, navigate, permissions = {} }) {
           if (dp.welcome_script && typeof dp.welcome_script === 'object') {
             setWelcomeScript({
               enabled: dp.welcome_script.enabled !== false,
-              name: dp.welcome_script.name || 'Script de bienvenue LyuX',
-              code: dp.welcome_script.code ?? DEFAULT_WELCOME_CODE,
+              name: dp.welcome_script.name || 'Bienvenue LyuX (PyQt6)',
+              code: dp.welcome_script.code || '',
             })
           }
           if (Array.isArray(dp.lyux_apps)) setLyuxApps(dp.lyux_apps)
@@ -1016,13 +1004,13 @@ export default function Profils({ notify, navigate, permissions = {} }) {
             </Card>
 
             <Card
-              title="Script de bienvenue & Modules LyuX"
-              subtitle="Exécuté à l’ouverture de session — activable, désactivable et personnalisable"
+              title="Application de bienvenue & Modules LyuX"
+              subtitle="Application Python (lyux-desktop/applications/welcome/src/main.py) — activable, modifiable ou remplaçable"
             >
               <div className="form-stack">
                 <SettingSwitchRow
-                  title="Script de bienvenue par défaut"
-                  desc="Affiche la fenêtre d’accueil du lycée à la connexion."
+                  title="Application de bienvenue par défaut"
+                  desc="Lance l’assistant d’accueil PyQt6 à l’ouverture de session."
                   checked={welcomeScript.enabled}
                   onChange={() => setWelcomeScript((prev) => ({ ...prev, enabled: !prev.enabled }))}
                   disabled={!canManage}
@@ -1030,20 +1018,60 @@ export default function Profils({ notify, navigate, permissions = {} }) {
 
                 {welcomeScript.enabled && (
                   <div className="welcome-editor-wrap">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <span className="info-label">Code du script (Python / Shell)</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                      <span className="info-label">Code source Python ({welcomeScript.code.split('\n').length} lignes)</span>
                       {canManage && (
-                        <Button
-                          size="sm"
-                          onClick={() => setWelcomeScript((prev) => ({ ...prev, code: DEFAULT_WELCOME_CODE }))}
-                        >
-                          Réinitialiser par défaut
-                        </Button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <label className="btn btn-sm" style={{ cursor: 'pointer', margin: 0 }}>
+                            Importer un .py
+                            <input
+                              type="file"
+                              accept=".py,.txt"
+                              style={{ display: 'none' }}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0]
+                                if (!file) return
+                                const reader = new FileReader()
+                                reader.onload = () => {
+                                  if (typeof reader.result === 'string') {
+                                    setWelcomeScript((prev) => ({
+                                      ...prev,
+                                      name: file.name,
+                                      code: reader.result,
+                                    }))
+                                    notify(`Fichier « ${file.name} » importé.`, 'info')
+                                  }
+                                }
+                                reader.readAsText(file)
+                              }}
+                            />
+                          </label>
+                          <Button
+                            size="sm"
+                            onClick={async () => {
+                              try {
+                                const res = await api.getDefaultWelcomeApp()
+                                if (res?.code) {
+                                  setWelcomeScript((prev) => ({
+                                    ...prev,
+                                    name: 'Bienvenue LyuX (PyQt6)',
+                                    code: res.code,
+                                  }))
+                                  notify('Application de bienvenue par défaut restaurée.', 'info')
+                                }
+                              } catch (err) {
+                                notify(err.message || 'Impossible de charger le fichier par défaut.', 'danger')
+                              }
+                            }}
+                          >
+                            Réinitialiser par défaut
+                          </Button>
+                        </div>
                       )}
                     </div>
                     <textarea
                       className="welcome-script-editor"
-                      rows={6}
+                      rows={12}
                       value={welcomeScript.code}
                       disabled={!canManage}
                       onChange={(e) => setWelcomeScript((prev) => ({ ...prev, code: e.target.value }))}

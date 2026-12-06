@@ -13,6 +13,7 @@ Aucune distinction implicite de bâtiment ou de salle n'entre dans la résolutio
 du profil utilisateur, garantissant la mobilité dans tout le lycée.
 """
 
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 RESOLUTION_LAYERS: List[str] = [
@@ -333,17 +334,18 @@ DEFAULT_KDE_ACCESS: Dict[str, Dict[str, bool]] = {
     "action_discover": {"eleve": False, "enseignant": False, "viesco": False, "technicien": True},
 }
 
-DEFAULT_WELCOME_SCRIPT = """#!/usr/bin/env python3
-# Script de bienvenue LyuX exécuté à l'ouverture de session
-import os, subprocess
+def load_default_welcome_app_code() -> str:
+    """Charge le code source réel de l'application Python de bienvenue (lyux-desktop/applications/welcome/src/main.py)."""
+    candidate = Path(__file__).resolve().parents[3] / "lyux-desktop" / "applications" / "welcome" / "src" / "main.py"
+    if candidate.is_file():
+        try:
+            return candidate.read_text(encoding="utf-8")
+        except Exception:
+            pass
+    return "# Fichier welcome/src/main.py introuvable sur le serveur.\n"
 
-USER = os.environ.get("USER", "eleve")
-subprocess.Popen([
-    "kdialog",
-    "--title", "Bienvenue sur LyuX",
-    "--msgbox", f"Bonjour {USER} ! Bienvenue sur le poste du lycée.\\nEn cas de souci, contactez le support."
-])
-"""
+
+DEFAULT_WELCOME_SCRIPT = load_default_welcome_app_code()
 
 DEFAULT_DESKTOP_POLICY: Dict[str, Any] = {
     "login_theme": "lyux-sddm",
@@ -403,8 +405,12 @@ def ensure_desktop_policy(state: Dict[str, Any]) -> Dict[str, Any]:
         "taskbar_position": taskbar_pos,
         "welcome_script": {
             "enabled": bool(raw_ws.get("enabled", True)),
-            "name": str(raw_ws.get("name") or "Script de bienvenue LyuX").strip(),
-            "code": str(raw_ws.get("code") if raw_ws.get("code") is not None else DEFAULT_WELCOME_SCRIPT),
+            "name": str(raw_ws.get("name") or "Bienvenue LyuX (PyQt6)").strip(),
+            "code": (
+                DEFAULT_WELCOME_SCRIPT
+                if not raw_ws.get("code") or '"--title", "Bienvenue sur LyuX"' in str(raw_ws.get("code"))
+                else str(raw_ws.get("code"))
+            ),
         },
         "lyux_apps": raw.get("lyux_apps") if isinstance(raw.get("lyux_apps"), list) else list(DEFAULT_DESKTOP_POLICY["lyux_apps"]),
         "taskbar_apps": raw.get("taskbar_apps") if isinstance(raw.get("taskbar_apps"), list) else list(DEFAULT_DESKTOP_POLICY["taskbar_apps"]),

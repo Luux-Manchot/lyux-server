@@ -1688,6 +1688,14 @@ def update_desktop_policy(req: DesktopPolicyPayload, authorization: Optional[str
     return {"status": "updated", "desktop_policy": policy}
 
 
+@router.get("/profiles/welcome-app/default")
+def get_default_welcome_app(authorization: Optional[str] = Header(default=None)):
+    """Retourne le code source par défaut de l'application Python de bienvenue."""
+    _require_permission(authorization, "profiles.view")
+    from profiles import load_default_welcome_app_code
+    return {"code": load_default_welcome_app_code(), "filename": "lyux-desktop/applications/welcome/src/main.py"}
+
+
 @router.get("/client/desktop-policy")
 def get_client_desktop_policy():
     """Politique visuelle, SDDM, bureau et restrictions KDE Kiosk destinée aux postes clients."""
