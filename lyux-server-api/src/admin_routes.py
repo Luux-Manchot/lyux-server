@@ -1763,8 +1763,9 @@ def get_default_welcome_app(authorization: Optional[str] = Header(default=None))
 
 @router.get("/client/desktop-policy")
 def get_client_desktop_policy():
-    """Politique visuelle, SDDM, bureau, application de bienvenue et restrictions KDE Kiosk destinée aux postes clients."""
+    """Politique visuelle, SDDM, bureau, thèmes et application de bienvenue destinée aux postes clients."""
     policy = dict(ensure_desktop_policy(_STATE))
+    catalog = ensure_themes_catalog(_STATE)
     wa = policy.get("welcome_app") or {}
     wa_mode = wa.get("mode", "disabled")
     active_custom = None
@@ -1777,6 +1778,7 @@ def get_client_desktop_policy():
         "filename": active_custom.get("filename") if active_custom else "main.py",
         "code": active_custom.get("code", "") if active_custom else "",
     }
+    policy["themes_catalog"] = catalog
     return {"desktop_policy": policy}
 
 
