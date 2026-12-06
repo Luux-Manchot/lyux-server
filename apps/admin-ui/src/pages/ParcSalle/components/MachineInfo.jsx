@@ -63,6 +63,12 @@ export default function MachineInfo({ machine, building }) {
         <KeyValue label="Build" value={machine.build} mono />
         <KeyValue label="Salle" value={machine.room} />
         <KeyValue label="Bâtiment" value={building?.name || '—'} />
+        <KeyValue
+          label="Admin SSH"
+          value={machine.ssh_enabled
+            ? <Badge tone="success" dot>Autorisée (CA)</Badge>
+            : <Badge tone="neutral">Désactivée</Badge>}
+        />
       </div>
 
       <p className="machine-info-note">Synchronisé avec l’API LyuX</p>

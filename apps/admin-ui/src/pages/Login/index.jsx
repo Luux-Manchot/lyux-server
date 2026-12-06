@@ -53,7 +53,7 @@ export default function Login({ onSuccess }) {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="ex. lyux-admin"
+                placeholder="Identifiant"
                 autoComplete="username"
                 required
               />

@@ -83,8 +83,8 @@ DEFAULT_PERMISSION_MATRIX: List[Dict[str, Any]] = [
         "technicien": True,
         "direction": True,
         "viesco": True,
-        "enseignant": True,
-        "eleve": True,
+        "enseignant": False,
+        "eleve": False,
     },
     {
         "key": "parc.view",
@@ -114,6 +114,16 @@ DEFAULT_PERMISSION_MATRIX: List[Dict[str, Any]] = [
         "direction": False,
         "viesco": True,
         "enseignant": True,
+        "eleve": False,
+    },
+    {
+        "key": "parc.ssh_exec",
+        "feature": "Exécuter des commandes SSH nominatives sur le parc",
+        "admin": True,
+        "technicien": False,
+        "direction": False,
+        "viesco": False,
+        "enseignant": False,
         "eleve": False,
     },
     {

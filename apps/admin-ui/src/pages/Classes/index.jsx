@@ -1,50 +1,39 @@
-import React, { useEffect, useState } from 'react'
-import { Button, PageActions } from '../../components.jsx'
+import React, { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api/client.js'
 import './Classes.css'
 import ClassesPanel from './components/ClassesPanel.jsx'
-import ClassModal from './components/ClassModal.jsx'
 
 export default function Classes({ notify, permissions = {} }) {
-  const [classes, setClasses] = useState([])
-  const [showClassModal, setShowClassModal] = useState(false)
+  const [tags, setTags] = useState([])
+  const [users, setUsers] = useState([])
   const canManage = permissions['users.manage'] !== false
 
-  const loadClasses = () => {
-    api.getClasses()
+  const loadData = useCallback(() => {
+    api.getTags()
       .then((res) => {
-        const list = Array.isArray(res) ? res : Object.values(res || {})
-        setClasses(list.map((item) => ({
-          ...item,
-          room: item.room_default || item.room || '—',
-          students: item.students_count ?? item.students ?? 0,
-        })))
+        setTags(Array.isArray(res) ? res : [])
       })
       .catch(() => {})
-  }
 
-  useEffect(() => {
-    loadClasses()
+    api.getUsers()
+      .then((res) => {
+        const list = Array.isArray(res) ? res : (Array.isArray(res?.users) ? res.users : [])
+        setUsers(list)
+      })
+      .catch(() => {})
   }, [])
 
+  useEffect(() => {
+    loadData()
+  }, [loadData])
+
   return (
-    <>
-      {canManage && (
-        <PageActions>
-          <Button variant="primary" size="sm" icon="plus" onClick={() => setShowClassModal(true)}>
-            Nouvelle classe
-          </Button>
-        </PageActions>
-      )}
-
-      <ClassesPanel classes={classes} notify={notify} />
-
-      <ClassModal
-        open={showClassModal}
-        onClose={() => setShowClassModal(false)}
-        onCreated={loadClasses}
-        notify={notify}
-      />
-    </>
+    <ClassesPanel
+      tags={tags}
+      users={users}
+      canManage={canManage}
+      onRefresh={loadData}
+      notify={notify}
+    />
   )
 }

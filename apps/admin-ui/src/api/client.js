@@ -129,11 +129,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ room_id: roomId, action, message_text: messageText }),
     }),
+  execSshCommand: (payload) =>
+    apiRequest('/api/v1/parc/ssh/exec', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getSshAudit: () => apiRequest('/api/v1/parc/ssh/audit'),
 
   // Logiciels
   getApps: () => apiRequest('/api/v1/apps'),
-  searchAppStore: (query = '', source = 'all') =>
-    apiRequest(`/api/v1/apps/store/search?q=${encodeURIComponent(query)}&source=${encodeURIComponent(source)}`),
+  searchAppStore: (query = '', source = 'all', page = 1) =>
+    apiRequest(`/api/v1/apps/store/search?q=${encodeURIComponent(query)}&source=${encodeURIComponent(source)}&page=${page}`),
+  searchSchoolStore: (query = '', page = 1) =>
+    apiRequest(`/api/v1/apps/store/school?q=${encodeURIComponent(query)}&page=${page}`),
+  getStoreAppDetails: (appId, source = 'Flathub') =>
+    apiRequest(`/api/v1/apps/store/details?app_id=${encodeURIComponent(appId)}&source=${encodeURIComponent(source)}`),
+  checkAppUpdate: (appId, applyUpdate = false) =>
+    apiRequest(`/api/v1/apps/${encodeURIComponent(appId)}/check-update?apply_update=${applyUpdate}`, { method: 'POST' }),
   addApp: (payload) =>
     apiRequest('/api/v1/apps', {
       method: 'POST',
@@ -179,6 +191,34 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateClassTags: (classId, tags) =>
+    apiRequest(`/api/v1/classes/${encodeURIComponent(classId)}/tags`, {
+      method: 'PUT',
+      body: JSON.stringify({ tags }),
+    }),
+  manageClassMember: (classId, username, action = 'assign') =>
+    apiRequest(`/api/v1/classes/${encodeURIComponent(classId)}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ username, action }),
+    }),
+  getTags: () => apiRequest('/api/v1/tags'),
+  createTag: (name) =>
+    apiRequest('/api/v1/tags', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  renameTag: (tagName, newName) =>
+    apiRequest(`/api/v1/tags/${encodeURIComponent(tagName)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name: newName }),
+    }),
+  deleteTag: (tagName) =>
+    apiRequest(`/api/v1/tags/${encodeURIComponent(tagName)}`, { method: 'DELETE' }),
+  manageTagMember: (tagName, username, action = 'assign') =>
+    apiRequest(`/api/v1/tags/${encodeURIComponent(tagName)}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ username, action }),
+    }),
 
   // Rôles & Permissions
   getRoles: () => apiRequest('/api/v1/roles'),
@@ -197,6 +237,29 @@ export const api = {
 
   // Profils globaux (lycée)
   getProfiles: () => apiRequest('/api/v1/profiles'),
+  getDesktopPolicy: () => apiRequest('/api/v1/profiles/desktop-policy'),
+  updateDesktopPolicy: (payload) =>
+    apiRequest('/api/v1/profiles/desktop-policy', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getThemes: () => apiRequest('/api/v1/themes'),
+  searchThemeStore: (query = '', kind = 'all') =>
+    apiRequest(`/api/v1/themes/store/search?q=${encodeURIComponent(query)}&kind=${encodeURIComponent(kind)}`),
+  addTheme: (payload) =>
+    apiRequest('/api/v1/themes', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTheme: (themeId, payload) =>
+    apiRequest(`/api/v1/themes/${encodeURIComponent(themeId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteTheme: (themeId) =>
+    apiRequest(`/api/v1/themes/${encodeURIComponent(themeId)}`, {
+      method: 'DELETE',
+    }),
   saveProfile: (payload) =>
     apiRequest('/api/v1/profiles', {
       method: 'POST',

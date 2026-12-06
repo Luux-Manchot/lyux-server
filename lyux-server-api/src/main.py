@@ -10,6 +10,7 @@ import subprocess
 import random
 import string
 import threading
+import time
 import datetime
 from typing import Optional, List, Dict, Any
 from fastapi import Depends, FastAPI, HTTPException, Header, status, Request
@@ -117,6 +118,11 @@ def is_fresh_install() -> bool:
 
 
 def machine_record_to_dict(machine) -> Dict[str, Any]:
+    try:
+        from admin_routes import is_machine_ssh_enabled
+        ssh_on = is_machine_ssh_enabled(machine.hostname)
+    except Exception:
+        ssh_on = False
     return {
         "hostname": machine.hostname,
         "client_id": machine.client_id or "",
@@ -136,6 +142,7 @@ def machine_record_to_dict(machine) -> Dict[str, Any]:
         "cpu_info": machine.cpu_info,
         "ram_mb": machine.ram_mb,
         "is_teacher_pc": machine.is_teacher_pc,
+        "ssh_enabled": ssh_on,
         "enrolled_at": machine.enrolled_at.isoformat() if machine.enrolled_at else None,
         "last_seen": machine.last_seen.isoformat() if machine.last_seen else None,
     }
@@ -190,8 +197,19 @@ class CreateClassRequest(BaseModel):
     name: str
     level: str
     room_default: Optional[str] = "B204"
+    tags: Optional[List[str]] = None
     subgroups: Optional[List[str]] = []
     teachers: Optional[List[str]] = []
+
+class TagCreateRequest(BaseModel):
+    name: str
+
+class UpdateClassTagsRequest(BaseModel):
+    tags: List[str] = []
+
+class ClassMemberRequest(BaseModel):
+    username: str
+    action: str = "assign"
 
 class AssignTeacherRequest(BaseModel):
     class_id: str
@@ -261,6 +279,7 @@ class ClientEnrollRequest(BaseModel):
     role: Optional[str] = "eleve"
     client_id: Optional[str] = ""
     token: Optional[str] = ""
+    ssh_enabled: Optional[bool] = False
 
 SYSTEM_SETTINGS = {
     "enrollment_enabled": True
@@ -360,51 +379,377 @@ def health_check():
     return {"status": "ok", "project": "LyuX Control API", "version": settings.VERSION, "api_version": "1"}
 
 
+def _ensure_classes_state(state: dict) -> dict:
+    classes_map = state.get("classes")
+    if not isinstance(classes_map, dict):
+        classes_map = {}
+        for cid, item in CLASSES_CATALOG.items():
+            classes_map[cid] = {
+                "id": item["id"],
+                "name": item["name"],
+                "level": item["level"],
+                "room_default": item.get("room_default", "B204"),
+                "tags": [],
+                "members": [],
+                "samba_share": item.get("samba_share", f"/srv/samba/classes/{cid}"),
+            }
+        state["classes"] = classes_map
+    return classes_map
+
+
+def _ensure_tags_state(state: dict) -> List[str]:
+    tags = state.get("tags")
+    if not isinstance(tags, list):
+        tags = []
+        state["tags"] = tags
+    return tags
+
+
+def _normalize_tags(raw_tags: Optional[List[str]]) -> List[str]:
+    seen = set()
+    cleaned: List[str] = []
+    for raw in raw_tags or []:
+        tag = str(raw).strip()
+        if tag and tag.lower() not in seen:
+            seen.add(tag.lower())
+            cleaned.append(tag)
+    return cleaned
+
+
+def _serialize_class(cls: dict, all_users: list, roles_catalog: list, matrix: list) -> dict:
+    from admin_routes import _user_to_dict
+    from rbac import build_user_rbac_view
+
+    cid = str(cls.get("id", "")).strip().upper()
+    explicit_members = {str(m).strip().lower() for m in (cls.get("members") or []) if str(m).strip()}
+    members = []
+    for user in all_users:
+        user_classe = (user.classe or "").strip().upper()
+        if user_classe == cid or user.username.lower() in explicit_members:
+            view = build_user_rbac_view(_user_to_dict(user), roles_catalog, matrix)
+            members.append({
+                "username": user.username,
+                "display_name": user.display_name or user.username,
+                "role": view["effective_role"],
+                "role_name": view["effective_role_name"],
+            })
+
+    tags = _normalize_tags(cls.get("tags") if "tags" in cls else cls.get("subgroups"))
+    students_count = sum(1 for m in members if m["role"] == "eleve")
+    return {
+        "id": cid,
+        "name": cls.get("name", cid),
+        "level": cls.get("level", ""),
+        "room_default": cls.get("room_default", "B204"),
+        "tags": tags,
+        "subgroups": tags,
+        "members": members,
+        "teachers": [m["username"] for m in members if m["role"] == "enseignant"],
+        "students_count": students_count,
+        "samba_share": cls.get("samba_share", f"/srv/samba/classes/{cid}"),
+    }
+
+
 @app.get("/api/v1/classes")
-def list_classes():
-    return list(CLASSES_CATALOG.values())
+def list_classes(db: Session = Depends(get_db)):
+    from admin_routes import _STATE
+    from rbac import ensure_rbac_state
+
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    classes_map = _ensure_classes_state(_STATE)
+    all_users = get_all_users(db)
+    return [_serialize_class(cls, all_users, roles_catalog, matrix) for cls in classes_map.values()]
+
 
 @app.post("/api/v1/classes")
-def create_class(req: CreateClassRequest):
+def create_class(req: CreateClassRequest, db: Session = Depends(get_db)):
+    from admin_routes import _STATE, _save_state
+    from rbac import ensure_rbac_state
+
     cid = req.id.upper().strip()
-    if cid in CLASSES_CATALOG:
+    classes_map = _ensure_classes_state(_STATE)
+    if cid in classes_map:
         raise HTTPException(status_code=400, detail="Cette classe existe déjà")
-    CLASSES_CATALOG[cid] = {
+    raw_tags = req.tags if req.tags is not None else req.subgroups
+    tags = _normalize_tags(raw_tags)
+    classes_map[cid] = {
         "id": cid,
         "name": req.name,
         "level": req.level,
-        "room_default": req.room_default,
-        "subgroups": req.subgroups or ["Groupe A", "Groupe B"],
-        "teachers": req.teachers or [],
-        "students_count": 0,
-        "samba_share": f"/srv/samba/classes/{cid}"
+        "room_default": req.room_default or "B204",
+        "tags": tags,
+        "members": [str(t).strip().lower() for t in (req.teachers or []) if str(t).strip()],
+        "samba_share": f"/srv/samba/classes/{cid}",
     }
-    return {"success": True, "class": CLASSES_CATALOG[cid]}
+    _save_state(_STATE)
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    all_users = get_all_users(db)
+    return {"success": True, "class": _serialize_class(classes_map[cid], all_users, roles_catalog, matrix)}
+
+
+def _serialize_tags(tags: List[str], all_users: list, roles_catalog: list, matrix: list) -> List[dict]:
+    from admin_routes import _user_to_dict
+    from rbac import build_user_rbac_view
+
+    result = []
+    for tag in tags:
+        tag_lower = tag.lower()
+        members = []
+        for user in all_users:
+            user_groups = [str(g).strip() for g in (user.groups or []) if str(g).strip()]
+            if any(g.lower() == tag_lower for g in user_groups):
+                view = build_user_rbac_view(_user_to_dict(user), roles_catalog, matrix)
+                members.append({
+                    "username": user.username,
+                    "display_name": user.display_name or user.username,
+                    "role": view["effective_role"],
+                    "role_name": view["effective_role_name"],
+                    "classe": user.classe or "",
+                })
+        students_count = sum(1 for m in members if m["role"] == "eleve")
+        result.append({
+            "name": tag,
+            "students_count": students_count,
+            "members_count": len(members),
+            "members": members,
+        })
+    return result
+
+
+@app.get("/api/v1/tags")
+def list_tags(db: Session = Depends(get_db)):
+    from admin_routes import _STATE
+    from rbac import ensure_rbac_state
+
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    tags = _ensure_tags_state(_STATE)
+    all_users = get_all_users(db)
+    return _serialize_tags(tags, all_users, roles_catalog, matrix)
+
+
+@app.post("/api/v1/tags")
+def create_tag(
+    req: TagCreateRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    from admin_routes import _STATE, _save_state, _require_permission
+    from rbac import ensure_rbac_state
+
+    _require_permission(authorization, "users.manage")
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Nom d'étiquette requis")
+    tags = _ensure_tags_state(_STATE)
+    if any(t.lower() == name.lower() for t in tags):
+        raise HTTPException(status_code=400, detail="Cette étiquette existe déjà")
+    tags.append(name)
+    _save_state(_STATE)
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    all_users = get_all_users(db)
+    serialized = _serialize_tags([name], all_users, roles_catalog, matrix)[0]
+    return {"success": True, "tag": serialized}
+
+
+@app.put("/api/v1/tags/{tag_name}")
+def rename_tag(
+    tag_name: str,
+    req: TagCreateRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    from admin_routes import _STATE, _save_state, _require_permission
+    from rbac import ensure_rbac_state
+
+    _require_permission(authorization, "users.manage")
+    old_lower = tag_name.strip().lower()
+    new_name = req.name.strip()
+    if not new_name:
+        raise HTTPException(status_code=400, detail="Nouveau nom d'étiquette requis")
+    tags = _ensure_tags_state(_STATE)
+    if not any(t.lower() == old_lower for t in tags):
+        raise HTTPException(status_code=404, detail="Étiquette introuvable")
+    if new_name.lower() != old_lower and any(t.lower() == new_name.lower() for t in tags):
+        raise HTTPException(status_code=400, detail="Une étiquette porte déjà ce nom")
+
+    _STATE["tags"] = [new_name if t.lower() == old_lower else t for t in tags]
+    classes_map = _ensure_classes_state(_STATE)
+    for cls in classes_map.values():
+        cls["tags"] = [new_name if t.lower() == old_lower else t for t in (cls.get("tags") or [])]
+    for user in get_all_users(db):
+        current_groups = [str(g).strip() for g in (user.groups or []) if str(g).strip()]
+        if any(g.lower() == old_lower for g in current_groups):
+            updated_groups = [new_name if g.lower() == old_lower else g for g in current_groups]
+            update_db_user(db, user.username, {"groups": updated_groups})
+    db.commit()
+    _save_state(_STATE)
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    all_users = get_all_users(db)
+    return {"success": True, "tag": _serialize_tags([new_name], all_users, roles_catalog, matrix)[0]}
+
+
+@app.delete("/api/v1/tags/{tag_name}")
+def delete_tag(
+    tag_name: str,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    from admin_routes import _STATE, _save_state, _require_permission
+
+    _require_permission(authorization, "users.manage")
+    target = tag_name.strip().lower()
+    tags = _ensure_tags_state(_STATE)
+    _STATE["tags"] = [t for t in tags if t.lower() != target]
+    classes_map = _ensure_classes_state(_STATE)
+    for cls in classes_map.values():
+        cls["tags"] = [t for t in (cls.get("tags") or []) if t.lower() != target]
+    for user in get_all_users(db):
+        current_groups = [str(g).strip() for g in (user.groups or []) if str(g).strip()]
+        filtered = [g for g in current_groups if g.lower() != target]
+        if len(filtered) != len(current_groups):
+            update_db_user(db, user.username, {"groups": filtered})
+    db.commit()
+    _save_state(_STATE)
+    return {"success": True, "deleted": tag_name}
+
+
+@app.post("/api/v1/tags/{tag_name}/members")
+def manage_tag_member(
+    tag_name: str,
+    req: ClassMemberRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    from admin_routes import _STATE, _save_state, _require_permission
+    from rbac import ensure_rbac_state
+
+    _require_permission(authorization, "users.manage")
+    clean_tag = tag_name.strip()
+    if not clean_tag:
+        raise HTTPException(status_code=400, detail="Nom d'étiquette invalide")
+    tags = _ensure_tags_state(_STATE)
+    canonical = next((t for t in tags if t.lower() == clean_tag.lower()), None)
+    if canonical is None:
+        raise HTTPException(status_code=404, detail="Étiquette introuvable")
+
+    uname = req.username.strip().lower()
+    user = get_user(db, uname)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+
+    groups = [str(g).strip() for g in (user.groups or []) if str(g).strip()]
+    if req.action == "assign":
+        if not any(g.lower() == canonical.lower() for g in groups):
+            groups.append(canonical)
+    elif req.action == "unassign":
+        groups = [g for g in groups if g.lower() != canonical.lower()]
+    else:
+        raise HTTPException(status_code=400, detail="Action invalide (assign ou unassign)")
+
+    update_db_user(db, uname, {"groups": groups})
+    db.commit()
+    _save_state(_STATE)
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    all_users = get_all_users(db)
+    return {"success": True, "tag": _serialize_tags([canonical], all_users, roles_catalog, matrix)[0]}
+
+
+@app.put("/api/v1/classes/{class_id}/tags")
+def update_class_tags(
+    class_id: str,
+    req: UpdateClassTagsRequest,
+    authorization: Optional[str] = Header(default=None),
+):
+    from admin_routes import _STATE, _save_state, _require_permission
+
+    _require_permission(authorization, "users.manage")
+    cid = class_id.upper().strip()
+    classes_map = _ensure_classes_state(_STATE)
+    if cid not in classes_map:
+        raise HTTPException(status_code=404, detail="Classe introuvable")
+    tags = _normalize_tags(req.tags)
+    classes_map[cid]["tags"] = tags
+    _save_state(_STATE)
+    return {"success": True, "class_id": cid, "tags": tags}
+
+
+@app.post("/api/v1/classes/{class_id}/members")
+def manage_class_member(
+    class_id: str,
+    req: ClassMemberRequest,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    from admin_routes import _STATE, _save_state, _require_permission
+    from rbac import ensure_rbac_state
+
+    _require_permission(authorization, "users.manage")
+    cid = class_id.upper().strip()
+    classes_map = _ensure_classes_state(_STATE)
+    if cid not in classes_map:
+        raise HTTPException(status_code=404, detail="Classe introuvable")
+
+    uname = req.username.strip().lower()
+    user = get_user(db, uname)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+
+    members = [str(m).strip().lower() for m in (classes_map[cid].get("members") or []) if str(m).strip()]
+    if req.action == "assign":
+        if uname not in members:
+            members.append(uname)
+        if not (user.classe or "").strip():
+            update_db_user(db, uname, {"classe": cid})
+            db.commit()
+    elif req.action == "unassign":
+        members = [m for m in members if m != uname]
+        if (user.classe or "").strip().upper() == cid:
+            update_db_user(db, uname, {"classe": ""})
+            db.commit()
+    else:
+        raise HTTPException(status_code=400, detail="Action invalide (assign ou unassign)")
+
+    classes_map[cid]["members"] = members
+    _save_state(_STATE)
+    roles_catalog, matrix = ensure_rbac_state(_STATE)
+    all_users = get_all_users(db)
+    return {"success": True, "class": _serialize_class(classes_map[cid], all_users, roles_catalog, matrix)}
+
 
 @app.post("/api/v1/classes/assign-teacher")
 def assign_teacher_to_class(req: AssignTeacherRequest):
+    from admin_routes import _STATE, _save_state
+
     cid = req.class_id.upper().strip()
-    if cid not in CLASSES_CATALOG:
+    classes_map = _ensure_classes_state(_STATE)
+    if cid not in classes_map:
         raise HTTPException(status_code=404, detail="Classe introuvable")
-    cls = CLASSES_CATALOG[cid]
-    if req.action == "assign":
-        if req.teacher_username not in cls["teachers"]:
-            cls["teachers"].append(req.teacher_username)
-    elif req.action == "unassign":
-        if req.teacher_username in cls["teachers"]:
-            cls["teachers"].remove(req.teacher_username)
-    return {"success": True, "class_id": cid, "teachers": cls["teachers"]}
+    cls = classes_map[cid]
+    members = cls.setdefault("members", [])
+    uname = req.teacher_username.strip().lower()
+    if req.action == "assign" and uname and uname not in members:
+        members.append(uname)
+    elif req.action == "unassign" and uname in members:
+        members.remove(uname)
+    _save_state(_STATE)
+    return {"success": True, "class_id": cid, "teachers": members}
+
 
 @app.post("/api/v1/classes/subgroups")
 def add_subgroup(req: AddSubgroupRequest):
+    from admin_routes import _STATE, _save_state
+
     cid = req.class_id.upper().strip()
-    if cid not in CLASSES_CATALOG:
+    classes_map = _ensure_classes_state(_STATE)
+    if cid not in classes_map:
         raise HTTPException(status_code=404, detail="Classe introuvable")
-    cls = CLASSES_CATALOG[cid]
+    cls = classes_map[cid]
     sg = req.subgroup_name.strip()
-    if sg and sg not in cls["subgroups"]:
-        cls["subgroups"].append(sg)
-    return {"success": True, "class_id": cid, "subgroups": cls["subgroups"]}
+    tags = cls.setdefault("tags", list(cls.get("subgroups") or []))
+    if sg and sg not in tags:
+        tags.append(sg)
+    _save_state(_STATE)
+    return {"success": True, "class_id": cid, "subgroups": tags, "tags": tags}
 
 @app.post("/api/v1/users/create")
 def create_user_endpoint(
@@ -890,6 +1235,12 @@ def client_enroll(req: ClientEnrollRequest, db: Session = Depends(get_db)):
     # Idempotence : reconnaître un poste déjà enrôlé via client_id ou MAC stable.
     existing = find_machine_by_identity(db, client_id=cid_clean, mac_address=mac_clean)
     if existing is not None:
+        if req.ssh_enabled is not None:
+            try:
+                from admin_routes import set_machine_ssh_enabled
+                set_machine_ssh_enabled(existing.hostname, bool(req.ssh_enabled))
+            except Exception:
+                pass
         room_id = existing.room_id
         profile = {
             "id": ROOM_CATALOG.get(room_id, {}).get("profile", existing.profile_id or "standard"),
@@ -927,6 +1278,11 @@ def client_enroll(req: ClientEnrollRequest, db: Session = Depends(get_db)):
         "status": "online",
         "enrolled_at": datetime.datetime.now(datetime.timezone.utc),
     })
+    try:
+        from admin_routes import set_machine_ssh_enabled
+        set_machine_ssh_enabled(h_clean, bool(req.ssh_enabled))
+    except Exception:
+        pass
     try:
         db.commit()
     except IntegrityError:
@@ -1351,6 +1707,9 @@ class AppUpdateRequest(BaseModel):
     allowed_roles: Optional[List[str]] = None
     auto_update: Optional[bool] = None
     deployed: Optional[bool] = None
+    enabled: Optional[bool] = None
+    version: Optional[str] = None
+    latest_version: Optional[str] = None
 
 _ROLE_GROUP_ALIASES = {
     "eleve": {"eleve", "eleves"},
@@ -1405,15 +1764,98 @@ def _is_role_allowed_for_app(app_entry: Dict[str, Any], role: Optional[str]) -> 
     aliases = _ROLE_GROUP_ALIASES.get(r_low, {r_low})
     return any(a in allowed for a in aliases)
 
+_FLATHUB_DETAILS_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def _strip_html(raw: str) -> str:
+    import re as _re
+    text = _re.sub(r"<[^>]+>", " ", raw or "")
+    return _re.sub(r"\s+", " ", text).strip()
+
+
+def _fetch_flathub_app_details(app_id: str) -> Dict[str, Any]:
+    import urllib.request as _urlreq
+
+    aid = (app_id or "").strip()
+    if not aid:
+        return {}
+    cached = _FLATHUB_DETAILS_CACHE.get(aid)
+    if cached and (time.time() - cached.get("_ts", 0)) < 900:
+        return {k: v for k, v in cached.items() if k != "_ts"}
+    try:
+        req_obj = _urlreq.Request(
+            f"https://flathub.org/api/v2/appstream/{aid}",
+            headers={"User-Agent": "LyuX-Store/1.0"},
+        )
+        with _urlreq.urlopen(req_obj, timeout=4.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        releases = data.get("releases") or []
+        latest_ver = str((releases[0] or {}).get("version") or "").strip() if releases else ""
+        urls = data.get("urls") or {}
+        details = {
+            "app_id": aid,
+            "latest_version": latest_ver,
+            "developer": str(data.get("developer_name") or "").strip(),
+            "license": str(data.get("project_license") or "").strip(),
+            "homepage": str(urls.get("homepage") or "").strip(),
+            "summary": str(data.get("summary") or "").strip(),
+            "description": _strip_html(str(data.get("description") or "")),
+            "categories": data.get("categories") or [],
+        }
+        _FLATHUB_DETAILS_CACHE[aid] = {**details, "_ts": time.time()}
+        return details
+    except Exception:
+        return {}
+
+
 @app.get("/api/v1/apps")
 def get_apps():
-    return list(APPS_CATALOG.values())
+    changed = False
+    out = []
+    for app_entry in APPS_CATALOG.values():
+        ver = str(app_entry.get("version") or "").strip()
+        pkg = str(app_entry.get("package") or app_entry.get("id") or "").strip()
+        if ver in ("", "latest", "Flathub", "Dernière version Flathub") and "." in pkg:
+            details = _fetch_flathub_app_details(pkg)
+            if details.get("latest_version"):
+                app_entry["version"] = details["latest_version"]
+                app_entry["latest_version"] = details["latest_version"]
+                if details.get("license") and not app_entry.get("license"):
+                    app_entry["license"] = details["license"]
+                if details.get("developer") and not app_entry.get("developer"):
+                    app_entry["developer"] = details["developer"]
+                changed = True
+        latest_ver = app_entry.get("latest_version") or app_entry.get("version") or ""
+        cur_ver = app_entry.get("version") or ""
+        app_entry["latest_version"] = latest_ver
+        app_entry["up_to_date"] = bool(cur_ver and latest_ver and cur_ver == latest_ver)
+        if "enabled" not in app_entry:
+            app_entry["enabled"] = True
+        if "auto_update" not in app_entry:
+            app_entry["auto_update"] = True
+        out.append(app_entry)
+    if changed:
+        save_apps_state()
+    return out
+
 
 @app.post("/api/v1/apps")
 def add_app(req: AppCreateRequest):
     pkg = (req.package or req.name).strip().replace(" ", "-")
     app_id = pkg.lower()
     roles = req.allowed_roles if req.allowed_roles is not None else (req.allowed_groups or ["eleve", "prof", "admin"])
+    version = (req.version or "").strip()
+    latest_version = version
+    license_val = ""
+    developer_val = ""
+    if version in ("", "latest", "Flathub", "Dernière version Flathub") and (req.source == "Flathub" or "." in pkg):
+        details = _fetch_flathub_app_details(pkg)
+        if details.get("latest_version"):
+            version = details["latest_version"]
+            latest_version = details["latest_version"]
+        license_val = details.get("license", "")
+        developer_val = details.get("developer", "")
+
     APPS_CATALOG[app_id] = {
         "id": app_id,
         "name": req.name.strip(),
@@ -1425,7 +1867,12 @@ def add_app(req: AppCreateRequest):
         "allowed_groups": req.allowed_groups if req.allowed_groups is not None else roles,
         "auto_update": req.auto_update,
         "deployed": req.deployed,
-        "version": req.version,
+        "enabled": True,
+        "version": version or "latest",
+        "latest_version": latest_version or version or "latest",
+        "up_to_date": True,
+        "license": license_val,
+        "developer": developer_val,
         "target": req.target,
         "source": req.source,
         "format": req.format,
@@ -1434,6 +1881,7 @@ def add_app(req: AppCreateRequest):
     }
     save_apps_state()
     return {"success": True, "app": APPS_CATALOG[app_id]}
+
 
 @app.put("/api/v1/apps/{app_id}")
 def update_app(app_id: str, req: AppUpdateRequest):
@@ -1452,6 +1900,39 @@ def update_app(app_id: str, req: AppUpdateRequest):
         app_entry["auto_update"] = req.auto_update
     if req.deployed is not None:
         app_entry["deployed"] = req.deployed
+    if req.enabled is not None:
+        app_entry["enabled"] = req.enabled
+    if req.version is not None:
+        app_entry["version"] = req.version
+    if req.latest_version is not None:
+        app_entry["latest_version"] = req.latest_version
+    cur_ver = app_entry.get("version") or ""
+    latest_ver = app_entry.get("latest_version") or cur_ver
+    app_entry["up_to_date"] = bool(cur_ver and latest_ver and cur_ver == latest_ver)
+    save_apps_state()
+    return {"success": True, "app": app_entry}
+
+
+@app.post("/api/v1/apps/{app_id}/check-update")
+def check_app_update(app_id: str, apply_update: bool = False):
+    if app_id not in APPS_CATALOG:
+        raise HTTPException(status_code=404, detail="Logiciel non trouvé")
+    app_entry = APPS_CATALOG[app_id]
+    pkg = str(app_entry.get("package") or app_entry.get("id") or "").strip()
+    if app_entry.get("source") == "Flathub" or "." in pkg:
+        _FLATHUB_DETAILS_CACHE.pop(pkg, None)
+        details = _fetch_flathub_app_details(pkg)
+        if details.get("latest_version"):
+            app_entry["latest_version"] = details["latest_version"]
+            if apply_update or app_entry.get("auto_update") or app_entry.get("version") in ("", "latest", "Flathub", "Dernière version Flathub"):
+                app_entry["version"] = details["latest_version"]
+            if details.get("license") and not app_entry.get("license"):
+                app_entry["license"] = details["license"]
+            if details.get("developer") and not app_entry.get("developer"):
+                app_entry["developer"] = details["developer"]
+    cur_ver = app_entry.get("version") or ""
+    latest_ver = app_entry.get("latest_version") or cur_ver
+    app_entry["up_to_date"] = bool(cur_ver and latest_ver and cur_ver == latest_ver)
     save_apps_state()
     return {"success": True, "app": app_entry}
 
@@ -1507,31 +1988,40 @@ _CURATED_STORE_FALLBACK = [
 
 
 @app.get("/api/v1/apps/store/search")
-def search_app_store(q: str = "", source: str = "all", limit: int = 24):
+def search_app_store(q: str = "", source: str = "all", page: int = 1, limit: int = 24):
     """Recherche en direct dans Flathub (style KDE Discover) et le catalogue APT Debian."""
     import urllib.request as _urlreq
 
     query = (q or "").strip()
     src_filter = (source or "all").strip().lower()
+    page_num = max(1, int(page or 1))
     results: List[Dict[str, Any]] = []
+    has_more = False
 
     if src_filter in ("all", "flathub"):
         try:
             if query:
                 req_obj = _urlreq.Request(
                     "https://flathub.org/api/v2/search",
-                    data=json.dumps({"query": query, "filters": []}).encode("utf-8"),
+                    data=json.dumps({
+                        "query": query,
+                        "filters": [],
+                        "page": page_num,
+                        "hits_per_page": limit,
+                    }).encode("utf-8"),
                     headers={"Content-Type": "application/json", "User-Agent": "LyuX-Store/1.0"},
                     method="POST",
                 )
             else:
                 req_obj = _urlreq.Request(
-                    "https://flathub.org/api/v2/collection/popular?page=1&per_page=18",
+                    f"https://flathub.org/api/v2/collection/popular?page={page_num}&per_page={limit}",
                     headers={"User-Agent": "LyuX-Store/1.0"},
                 )
             with _urlreq.urlopen(req_obj, timeout=4.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             hits = data.get("hits") if isinstance(data, dict) else []
+            if len(hits or []) >= limit:
+                has_more = True
             for h in (hits or [])[:limit]:
                 app_id = h.get("app_id") or h.get("id") or ""
                 if not app_id:
@@ -1544,7 +2034,7 @@ def search_app_store(q: str = "", source: str = "all", limit: int = 24):
                     "category": cats[0] if cats else "Flathub",
                     "source": "Flathub",
                     "format": "Flatpak",
-                    "version": "Flathub",
+                    "version": "Dernière version Flathub",
                     "description": h.get("summary") or "",
                     "icon": h.get("icon") or "",
                     "link": f"https://flathub.org/apps/{app_id}",
@@ -1552,7 +2042,7 @@ def search_app_store(q: str = "", source: str = "all", limit: int = 24):
         except Exception:
             pass
 
-    if src_filter in ("all", "apt") and query:
+    if src_filter in ("all", "apt") and query and page_num == 1:
         try:
             proc = subprocess.run(
                 ["apt-cache", "search", query],
@@ -1581,7 +2071,7 @@ def search_app_store(q: str = "", source: str = "all", limit: int = 24):
         except Exception:
             pass
 
-    if not results:
+    if not results and page_num == 1:
         q_low = query.lower()
         for item in _CURATED_STORE_FALLBACK:
             if src_filter != "all" and src_filter not in item["source"].lower() and src_filter not in item["format"].lower():
@@ -1589,7 +2079,68 @@ def search_app_store(q: str = "", source: str = "all", limit: int = 24):
             if not q_low or q_low in item["name"].lower() or q_low in item["description"].lower() or q_low in item["package"].lower():
                 results.append(dict(item))
 
-    return {"query": query, "source": src_filter, "items": results[:limit]}
+    return {"query": query, "source": src_filter, "page": page_num, "has_more": has_more, "items": results[:limit]}
+
+
+@app.get("/api/v1/apps/store/details")
+def get_store_app_details(app_id: str, source: str = "Flathub"):
+    details = _fetch_flathub_app_details(app_id) if (source == "Flathub" or "." in app_id) else {}
+    return details
+
+
+@app.get("/api/v1/apps/store/school")
+def search_school_store(q: str = "", page: int = 1, limit: int = 24):
+    """Recherche en direct les applications éducatives (Flathub Education + paquets scolaires)."""
+    import urllib.request as _urlreq
+
+    query = (q or "").strip()
+    page_num = max(1, int(page or 1))
+    results: List[Dict[str, Any]] = []
+    has_more = False
+    try:
+        if query:
+            req_obj = _urlreq.Request(
+                "https://flathub.org/api/v2/search",
+                data=json.dumps({
+                    "query": query,
+                    "filters": [{"filterType": "main_categories", "value": "Education"}],
+                    "page": page_num,
+                    "hits_per_page": limit,
+                }).encode("utf-8"),
+                headers={"Content-Type": "application/json", "User-Agent": "LyuX-Store/1.0"},
+                method="POST",
+            )
+        else:
+            req_obj = _urlreq.Request(
+                f"https://flathub.org/api/v2/collection/category/Education?page={page_num}&per_page={limit}",
+                headers={"User-Agent": "LyuX-Store/1.0"},
+            )
+        with _urlreq.urlopen(req_obj, timeout=4.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        hits = data.get("hits") if isinstance(data, dict) else []
+        if len(hits or []) >= limit:
+            has_more = True
+        for h in (hits or [])[:limit]:
+            app_id = h.get("app_id") or h.get("id") or ""
+            if not app_id:
+                continue
+            cats = h.get("categories") or []
+            results.append({
+                "id": app_id,
+                "name": h.get("name") or app_id,
+                "package": app_id,
+                "category": cats[0] if cats else "Éducation",
+                "source": "Flathub",
+                "format": "Flatpak",
+                "version": "Dernière version Flathub",
+                "description": h.get("summary") or "",
+                "icon": h.get("icon") or "",
+                "link": f"https://flathub.org/apps/{app_id}",
+            })
+    except Exception:
+        pass
+
+    return {"query": query, "page": page_num, "has_more": has_more, "items": results[:limit]}
 
 CLIENT_STORAGE_REPORTS = {}
 
@@ -1849,12 +2400,28 @@ def _build_apt_preferences(policy: Dict[str, Any]) -> str:
         if not pkg or not ver:
             continue
         clean_ver = ver.split()[0]
+        if key == "debian" and clean_ver in ("13", "trixie"):
+            blocks.append(
+                "Package: *\n"
+                "Pin: release n=trixie\n"
+                "Pin-Priority: 990"
+            )
+            continue
+        target_pkgs = "plasma-desktop plasma-workspace kwin-x11" if key == "kde" and pkg == "plasma-desktop" else pkg
         blocks.append(
-            f"Package: {pkg}\n"
+            f"Package: {target_pkgs}\n"
             f"Pin: version {clean_ver}*\n"
             f"Pin-Priority: 1001"
         )
     return "\n\n".join(blocks) + "\n"
+
+
+def _lyux_deb_available(version: str) -> bool:
+    ver = (version or "").strip()
+    if not ver:
+        return False
+    pool_dir = Path(__file__).resolve().parent.parent / "data" / "apt-repo" / "pool" / "main"
+    return (pool_dir / f"lyux-desktop-core_{ver}_all.deb").exists()
 
 
 class ComponentPolicyPatch(BaseModel):
@@ -1871,8 +2438,13 @@ class UpdatesPolicyUpdateRequest(BaseModel):
 @app.get("/api/v1/updates/policy")
 def get_updates_policy():
     """Renvoie la politique de mises à jour 3-composants (Debian, KDE, LyuX)."""
+    lyux_ver = str(UPDATE_POLICY["lyux"].get("selected_version") or "").strip()
+    policy_out = {
+        **UPDATE_POLICY,
+        "lyux": {**UPDATE_POLICY["lyux"], "deb_available": _lyux_deb_available(lyux_ver)},
+    }
     return {
-        "policy": UPDATE_POLICY,
+        "policy": policy_out,
         "apt_preferences": _build_apt_preferences(UPDATE_POLICY),
     }
 
@@ -1923,11 +2495,12 @@ def refresh_updates_policy_latest():
 def get_client_updates_policy():
     """Endpoint interrogé par les postes clients et l'app Paramètres KDE."""
     lyux_ver = str(UPDATE_POLICY["lyux"].get("selected_version") or "").strip()
-    deb_url = f"/api/v1/apt-repo/pool/main/lyux-desktop-core_{lyux_ver}_all.deb" if lyux_ver else ""
+    deb_ok = _lyux_deb_available(lyux_ver)
+    deb_url = f"/api/v1/apt-repo/pool/main/lyux-desktop-core_{lyux_ver}_all.deb" if (lyux_ver and deb_ok) else ""
     return {
         "debian": UPDATE_POLICY["debian"],
         "kde": UPDATE_POLICY["kde"],
-        "lyux": {**UPDATE_POLICY["lyux"], "deb_url": deb_url},
+        "lyux": {**UPDATE_POLICY["lyux"], "deb_url": deb_url, "deb_available": deb_ok},
         "auto_enforce": UPDATE_POLICY.get("auto_enforce", True),
         "updated_at": UPDATE_POLICY.get("updated_at", ""),
         "apt_preferences": _build_apt_preferences(UPDATE_POLICY),

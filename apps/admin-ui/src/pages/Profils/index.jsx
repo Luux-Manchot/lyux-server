@@ -1,9 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Badge, Button, Card, FormField, IconButton, Modal, PageActions, Select, Toggle } from '../../components.jsx'
+import {
+  Badge,
+  Button,
+  Card,
+  FormField,
+  IconButton,
+  Modal,
+  PageActions,
+  Select,
+  Tabs,
+  Toggle,
+} from '../../components.jsx'
 import { api } from '../../api/client.js'
+import ThemeStoreModal from './ThemeStoreModal.jsx'
+import './Profils.css'
 
 const SCOPE_LABELS = {
-  global: 'Tout le lycée',
+  global: 'Global lycée',
+  school: 'Établissement',
   role: 'Rôle',
   group: 'Classe / Groupe',
   user: 'Utilisateur',
@@ -12,8 +26,16 @@ const SCOPE_LABELS = {
 
 const THEME_SWATCHES = {
   'lyux-ocean': '#0284c7',
-  'lyux-dark': '#1e293b',
+  'lyux-dark': '#0f172a',
   'lyux-light': '#e2e8f0',
+  'com.github.vinceliuice.Orchis': '#3b82f6',
+  'com.github.vinceliuice.Orchis-dark': '#1e293b',
+  'com.github.vinceliuice.WhiteSur': '#f8fafc',
+  'com.github.vinceliuice.WhiteSur-dark': '#111827',
+  'org.kde.breeze.desktop': '#1d99f3',
+  'lyux-sddm': '#0369a1',
+  breeze: '#1d99f3',
+  elarun: '#334155',
 }
 
 const SYSTEM_PROFILE_IDS = new Set([
@@ -27,13 +49,71 @@ const SYSTEM_PROFILE_IDS = new Set([
 ])
 
 const TABS = [
-  { id: 'visual', label: 'Identité visuelle' },
-  { id: 'lyuxapps', label: 'Applications Lyux' },
-  { id: 'desktop', label: 'Bureau par défaut' },
-  { id: 'profiles', label: 'Profils & affectations' },
+  { id: 'visual', label: 'Apparence & Restrictions', icon: 'eye' },
+  { id: 'desktop', label: 'Bureau & Applications', icon: 'monitor' },
+  { id: 'profiles', label: 'Profils & Affectations', icon: 'layers' },
 ]
 
-export default function Profils({ notify, permissions = {} }) {
+const KIOSK_ITEMS = [
+  {
+    key: 'lock_users_kcm',
+    title: 'Bloquer la gestion des utilisateurs',
+    desc: 'Masque le module Utilisateurs dans les Paramètres système KDE.',
+  },
+  {
+    key: 'lock_network_kcm',
+    title: 'Bloquer les paramètres réseau',
+    desc: 'Empêche la modification des cartes réseau, DNS et proxy.',
+  },
+  {
+    key: 'lock_sddm_kcm',
+    title: 'Masquer les réglages de l’écran de connexion',
+    desc: 'Empêche de modifier SDDM depuis Configuration du système.',
+  },
+  {
+    key: 'lock_updates_kcm',
+    title: 'Désactiver les mises à jour KDE standard',
+    desc: 'Laisse uniquement la politique de mises à jour pilotée par LyuX.',
+  },
+  {
+    key: 'lock_wallpaper',
+    title: 'Verrouiller le fond d’écran & les activités',
+    desc: 'Empêche de changer le fond d’écran ou de créer de nouvelles activités.',
+  },
+  {
+    key: 'lock_panels',
+    title: 'Verrouiller la barre des tâches & les widgets',
+    desc: 'Bloque la suppression ou le déplacement des tableaux de bord Plasma.',
+  },
+  {
+    key: 'disable_shell_access',
+    title: 'Désactiver l’accès console depuis Plasma',
+    desc: 'Bloque le lancement rapide de commandes shell depuis le bureau.',
+  },
+]
+
+const PRESET_APPS = [
+  { id: 'firefox-esr', label: 'Firefox' },
+  { id: 'dolphin', label: 'Dolphin' },
+  { id: 'konsole', label: 'Konsole' },
+  { id: 'libreoffice-writer', label: 'LibreOffice' },
+  { id: 'org.kde.kate', label: 'Kate' },
+  { id: 'vlc', label: 'VLC' },
+]
+
+function SettingSwitchRow({ title, desc, checked, onChange, disabled }) {
+  return (
+    <div className="setting-switch-row">
+      <div className="setting-switch-info">
+        <span className="setting-switch-title">{title}</span>
+        {desc && <span className="setting-switch-desc">{desc}</span>}
+      </div>
+      <Toggle checked={checked} onChange={onChange} label={title} disabled={disabled} />
+    </div>
+  )
+}
+
+export default function Profils({ notify, navigate, permissions = {} }) {
   const [tab, setTab] = useState('visual')
   const [profiles, setProfiles] = useState([])
   const [assignments, setAssignments] = useState([])
@@ -46,7 +126,7 @@ export default function Profils({ notify, permissions = {} }) {
   const [users, setUsers] = useState([])
   const [machines, setMachines] = useState([])
 
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedId, setSelectedId] = useState('global-socle')
   const [editName, setEditName] = useState('')
   const [editTheme, setEditTheme] = useState('lyux-ocean')
   const [editPackages, setEditPackages] = useState([])
@@ -64,16 +144,32 @@ export default function Profils({ notify, permissions = {} }) {
   const [newDesc, setNewDesc] = useState('')
   const [newScope, setNewScope] = useState('group')
 
-  // Identité visuelle
-  const [loginTheme, setLoginTheme] = useState('kde-default')
+  // Identité visuelle & Catalogue thèmes
+  const [themesCatalog, setThemesCatalog] = useState([])
+  const [themeStoreOpen, setThemeStoreOpen] = useState(false)
+  const [editingTheme, setEditingTheme] = useState(null)
+  const [loginTheme, setLoginTheme] = useState('lyux-sddm')
   const [loginThemePolicy, setLoginThemePolicy] = useState('locked')
-  const [desktopTheme, setDesktopTheme] = useState('kde-default')
-  const [sidebarLayout, setSidebarLayout] = useState('left')
-  const [availableThemes, setAvailableThemes] = useState(['lyux-default', 'lyux-ocean', 'lyux-dark'])
+  const [desktopTheme, setDesktopTheme] = useState('lyux-ocean')
+  const [desktopThemePolicy, setDesktopThemePolicy] = useState('locked')
+  const [availableLoginThemes, setAvailableLoginThemes] = useState([
+    { id: 'lyux-sddm', name: 'LyuX SDDM (Défaut)' },
+    { id: 'breeze', name: 'KDE Breeze' },
+    { id: 'elarun', name: 'Elarun' },
+  ])
+  const [kioskRestrictions, setKioskRestrictions] = useState({
+    lock_users_kcm: true,
+    lock_network_kcm: true,
+    lock_sddm_kcm: true,
+    lock_updates_kcm: false,
+    lock_wallpaper: true,
+    lock_panels: true,
+    disable_shell_access: false,
+  })
 
   // Applications Lyux
   const [lyuxApps, setLyuxApps] = useState([
-    { id: 'welcome', name: 'Bienvenue Lyux', enabled: false, replaceable: true },
+    { id: 'welcome', name: 'Bienvenue LyuX', enabled: false, replaceable: true },
     { id: 'support', name: 'Support technique', enabled: true, replaceable: true },
   ])
 
@@ -81,6 +177,10 @@ export default function Profils({ notify, permissions = {} }) {
   const [taskbarApps, setTaskbarApps] = useState(['firefox-esr', 'dolphin', 'konsole'])
   const [desktopIcons, setDesktopIcons] = useState(['firefox-esr'])
   const [webShortcuts, setWebShortcuts] = useState([{ name: 'ENT', url: 'https://ent.lycee.fr' }])
+  const [newTaskbarApp, setNewTaskbarApp] = useState('')
+  const [newDesktopIcon, setNewDesktopIcon] = useState('')
+  const [newShortcutName, setNewShortcutName] = useState('')
+  const [newShortcutUrl, setNewShortcutUrl] = useState('')
 
   const canManage = permissions['profiles.manage'] !== false
 
@@ -91,8 +191,28 @@ export default function Profils({ notify, permissions = {} }) {
         setProfiles(list)
         setAssignments(Array.isArray(res?.assignments) ? res.assignments : [])
         setThemes(Array.isArray(res?.approved_themes) ? res.approved_themes : [])
+        if (Array.isArray(res?.themes_catalog)) {
+          setThemesCatalog(res.themes_catalog)
+        }
+        if (Array.isArray(res?.approved_login_themes) && res.approved_login_themes.length > 0) {
+          setAvailableLoginThemes(res.approved_login_themes)
+        }
         setApprovedPackages(Array.isArray(res?.approved_packages) ? res.approved_packages : [])
         setAuditLog(Array.isArray(res?.audit_log) ? res.audit_log : [])
+        const dp = res?.desktop_policy
+        if (dp && typeof dp === 'object') {
+          if (dp.login_theme) setLoginTheme(dp.login_theme)
+          if (dp.login_theme_policy) setLoginThemePolicy(dp.login_theme_policy)
+          if (dp.desktop_theme) setDesktopTheme(dp.desktop_theme)
+          if (dp.desktop_theme_policy) setDesktopThemePolicy(dp.desktop_theme_policy)
+          if (Array.isArray(dp.lyux_apps)) setLyuxApps(dp.lyux_apps)
+          if (Array.isArray(dp.taskbar_apps)) setTaskbarApps(dp.taskbar_apps)
+          if (Array.isArray(dp.desktop_icons)) setDesktopIcons(dp.desktop_icons)
+          if (Array.isArray(dp.web_shortcuts)) setWebShortcuts(dp.web_shortcuts)
+          if (dp.kiosk_restrictions && typeof dp.kiosk_restrictions === 'object') {
+            setKioskRestrictions((prev) => ({ ...prev, ...dp.kiosk_restrictions }))
+          }
+        }
         if (list.length > 0) {
           setSelectedId((prev) => (list.some((p) => p.id === prev) ? prev : list[0].id))
         }
@@ -160,8 +280,6 @@ export default function Profils({ notify, permissions = {} }) {
         desktop_theme: editTheme,
         packages: editPackages,
         kiosk_locked: editKiosk,
-        target_type: selected.scope || 'global',
-        target_id: selected.id,
       })
       setPreview(res)
     } catch (err) {
@@ -170,19 +288,19 @@ export default function Profils({ notify, permissions = {} }) {
   }
 
   const handleSave = async () => {
-    if (!selected || !canManage) return
+    if (!selected) return
     setSaving(true)
     try {
       await api.saveProfile({
         id: selected.id,
-        name: editName.trim() || selected.id,
-        description: selected.description || '',
-        scope: selected.scope || 'global',
-        kiosk_locked: editKiosk,
-        packages: editPackages,
+        name: editName,
+        description: selected.description,
+        scope: selected.scope,
         desktop_theme: editTheme,
+        packages: editPackages,
+        kiosk_locked: editKiosk,
       })
-      notify(`Profil « ${editName.trim() || selected.name} » publié.`, 'success')
+      notify(`Profil « ${editName} » publié pour tout l’établissement.`, 'success')
       loadProfiles()
     } catch (err) {
       notify(err.message || 'Erreur lors de la publication.', 'danger')
@@ -191,219 +309,556 @@ export default function Profils({ notify, permissions = {} }) {
     }
   }
 
-  const handleCreateProfile = async () => {
-    const pid = newId.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-')
-    if (!pid || !newName.trim()) {
-      notify('Renseignez un identifiant et un nom de profil.', 'warning')
-      return
-    }
-    try {
-      await api.saveProfile({
-        id: pid,
-        name: newName.trim(),
-        description: newDesc.trim(),
-        scope: newScope,
-        kiosk_locked: false,
-        packages: ['firefox-esr'],
-        desktop_theme: 'lyux-ocean',
-      })
-      notify(`Profil « ${newName.trim()} » créé.`, 'success')
-      setShowNewModal(false)
-      setNewId('')
-      setNewName('')
-      setNewDesc('')
-      setSelectedId(pid)
-      loadProfiles()
-    } catch (err) {
-      notify(err.message || 'Erreur lors de la création du profil.', 'danger')
-    }
-  }
-
-  const handleDeleteProfile = async (prof) => {
-    if (!canManage || SYSTEM_PROFILE_IDS.has(prof.id)) return
-    try {
-      await api.deleteProfile(prof.id)
-      notify(`Profil « ${prof.name} » supprimé.`, 'info')
-      loadProfiles()
-    } catch (err) {
-      notify(err.message || 'Impossible de supprimer ce profil.', 'danger')
-    }
-  }
-
   const handlePilot = async () => {
-    if (!selected || !canManage || !pilotTarget.trim()) return
+    if (!selected || !pilotTarget) return
     try {
-      await api.pilotProfile({
-        profile_id: selected.id,
-        target_type: 'machine',
-        target_id: pilotTarget.trim(),
-      })
-      notify(`Profil « ${selected.name} » appliqué sur le poste pilote ${pilotTarget.trim()}.`, 'success')
+      const res = await api.pilotProfile({ profile_id: selected.id, hostname: pilotTarget })
+      notify(res.message || `Profil appliqué sur ${pilotTarget}.`, 'success')
       loadProfiles()
     } catch (err) {
-      notify(err.message || 'Erreur lors de l’application pilote.', 'danger')
+      notify(err.message || 'Erreur lors du test pilote.', 'danger')
     }
   }
 
   const handleReset = async () => {
-    if (!selected || !canManage) return
+    if (!selected) return
     try {
       await api.resetProfile(selected.id)
-      notify(`Profil « ${selected.name} » restauré aux valeurs par défaut LyuX.`, 'info')
+      notify(`Profil « ${selected.name} » restauré par défaut.`, 'info')
       loadProfiles()
     } catch (err) {
-      notify(err.message || 'Impossible de réinitialiser ce profil.', 'danger')
+      notify(err.message || 'Erreur lors de la restauration.', 'danger')
     }
   }
 
   const handleAssign = async () => {
-    if (!selected || !canManage || !assignTarget) return
+    if (!selected || !assignTarget) return
     try {
-      await api.assignProfile({
-        target_type: assignType,
-        target_id: assignTarget,
-        profile_id: selected.id,
-      })
-      notify(`Profil « ${selected.name} » affecté à ${SCOPE_LABELS[assignType]} : ${assignTarget}.`, 'success')
+      await api.assignProfile({ profile_id: selected.id, target_type: assignType, target_id: assignTarget })
+      notify(`Profil « ${selected.name} » affecté à ${assignTarget}.`, 'success')
       loadProfiles()
     } catch (err) {
       notify(err.message || 'Erreur lors de l’affectation.', 'danger')
     }
   }
 
-  const handleUnassign = async (assignment) => {
-    if (!canManage) return
+  const handleUnassign = async (a) => {
     try {
-      await api.unassignProfile(assignment)
-      notify(`Affectation ${assignment.target_id} retirée.`, 'info')
+      await api.unassignProfile({ profile_id: a.profile_id, target_type: a.target_type, target_id: a.target_id })
+      notify(`Affectation retirée pour ${a.target_id}.`, 'info')
       loadProfiles()
     } catch (err) {
-      notify(err.message || 'Impossible de retirer cette affectation.', 'danger')
+      notify(err.message || 'Erreur lors du retrait.', 'danger')
+    }
+  }
+
+  const handleCreateProfile = async () => {
+    const cleanId = newId.trim().toLowerCase()
+    if (!cleanId || !newName.trim()) {
+      notify('Identifiant et nom requis.', 'warning')
+      return
+    }
+    try {
+      await api.saveProfile({
+        id: cleanId,
+        name: newName.trim(),
+        description: newDesc.trim(),
+        scope: newScope,
+        desktop_theme: 'lyux-ocean',
+        packages: ['firefox-esr'],
+        kiosk_locked: false,
+      })
+      notify(`Profil « ${newName.trim()} » créé.`, 'success')
+      setShowNewModal(false)
+      setNewId('')
+      setNewName('')
+      setNewDesc('')
+      setSelectedId(cleanId)
+      loadProfiles()
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la création.', 'danger')
+    }
+  }
+
+  const handleDeleteProfile = async (prof) => {
+    try {
+      await api.deleteProfile(prof.id)
+      notify(`Profil « ${prof.name} » supprimé.`, 'info')
+      loadProfiles()
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la suppression.', 'danger')
     }
   }
 
   const toggleLyuxApp = (id) => {
+    if (!canManage) return
     setLyuxApps((prev) => prev.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)))
+  }
+
+  const toggleKioskFlag = (key) => {
+    if (!canManage) return
+    setKioskRestrictions((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
+
+  const handleSaveDesktopPolicy = async () => {
+    setSaving(true)
+    try {
+      await api.updateDesktopPolicy({
+        login_theme: loginTheme,
+        login_theme_policy: loginThemePolicy,
+        desktop_theme: desktopTheme,
+        desktop_theme_policy: desktopThemePolicy,
+        lyux_apps: lyuxApps,
+        taskbar_apps: taskbarApps,
+        desktop_icons: desktopIcons,
+        web_shortcuts: webShortcuts,
+        kiosk_restrictions: kioskRestrictions,
+      })
+      notify('Politique visuelle, bureau et restrictions KDE enregistrée.', 'success')
+      loadProfiles()
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la sauvegarde.', 'danger')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const addUniqueApp = (list, setter, value, clearSetter) => {
+    const clean = value.trim()
+    if (!clean) return
+    if (!list.includes(clean)) {
+      setter([...list, clean])
+    }
+    if (clearSetter) clearSetter('')
+  }
+
+  const existingThemeIds = useMemo(
+    () => new Set(themesCatalog.map((t) => t.id)),
+    [themesCatalog],
+  )
+
+  const handleToggleThemeAllowed = async (t) => {
+    try {
+      await api.updateTheme(t.id, { allowed_for_users: t.allowed_for_users === false })
+      loadProfiles()
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la mise à jour.', 'danger')
+    }
+  }
+
+  const handleDeleteTheme = async (t) => {
+    try {
+      await api.deleteTheme(t.id)
+      notify(`Thème « ${t.name} » retiré du catalogue.`, 'info')
+      loadProfiles()
+    } catch (err) {
+      notify(err.message || 'Erreur lors de la suppression.', 'danger')
+    }
   }
 
   return (
     <>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`btn btn-sm ${tab === t.id ? 'btn-primary' : ''}`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="profils-header-bar">
+        <Tabs tabs={TABS} active={tab} onChange={setTab} />
+        {tab !== 'profiles' && canManage && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {tab === 'visual' && (
+              <Button
+                icon="plus"
+                onClick={() => {
+                  setEditingTheme(null)
+                  setThemeStoreOpen(true)
+                }}
+              >
+                Boutique / Ajouter un thème
+              </Button>
+            )}
+            <Button variant="primary" icon="save" disabled={saving} onClick={handleSaveDesktopPolicy}>
+              {saving ? 'Enregistrement…' : 'Enregistrer la politique'}
+            </Button>
+          </div>
+        )}
       </div>
 
       {tab === 'visual' && (
-        <div className="grid-1-1">
-          <Card title="Thème de l'écran de connexion" subtitle="Imposé par le serveur">
-            <div className="form-stack">
-              <FormField label="Thème actif">
-                <Select
-                  value={loginTheme}
-                  onChange={setLoginTheme}
-                  options={availableThemes.map((t) => ({ value: t, label: t }))}
-                  disabled={!canManage}
-                />
-              </FormField>
-              <p className="muted" style={{ fontSize: 12 }}>
-                Politique : verrouillé — un seul thème imposé par le serveur, inchangable par l’utilisateur.
-              </p>
+        <div className="stacked">
+          <div className="grid-1-1">
+            <Card
+              title="Écran de connexion"
+              subtitle="Apparence affichée avant l’ouverture de session utilisateur"
+            >
+              <div className="form-stack">
+                <div className="theme-preview-row">
+                  <span
+                    className="theme-swatch-dot"
+                    style={{ background: THEME_SWATCHES[loginTheme] || '#0369a1' }}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <FormField label="Thème de connexion">
+                      <Select
+                        value={loginTheme}
+                        onChange={setLoginTheme}
+                        options={availableLoginThemes.map((t) => ({ value: t.id, label: t.name }))}
+                        disabled={!canManage}
+                      />
+                    </FormField>
+                  </div>
+                </div>
+
+                <div className="policy-mode-pills">
+                  <Button
+                    size="sm"
+                    variant={loginThemePolicy === 'locked' ? 'primary' : 'default'}
+                    icon="lock"
+                    disabled={!canManage}
+                    onClick={() => setLoginThemePolicy('locked')}
+                  >
+                    Obliger ce thème
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={loginThemePolicy === 'unlocked' ? 'primary' : 'default'}
+                    icon="unlock"
+                    disabled={!canManage}
+                    onClick={() => setLoginThemePolicy('unlocked')}
+                  >
+                    Par défaut (modifiable)
+                  </Button>
+                </div>
+                <small className="muted">
+                  {loginThemePolicy === 'locked'
+                    ? 'Verrouillé : seul ce thème est utilisé sur l’écran de connexion.'
+                    : 'Libre : appliqué par défaut mais modifiable côté configuration.'}
+                </small>
+              </div>
+            </Card>
+
+            <Card
+              title="Thème du bureau KDE"
+              subtitle="Style visuel global (Orchis, WhiteSur, LyuX, Breeze)"
+            >
+              <div className="form-stack">
+                <div className="theme-preview-row">
+                  <span
+                    className="theme-swatch-dot"
+                    style={{ background: THEME_SWATCHES[desktopTheme] || '#0284c7' }}
+                  />
+                  <div style={{ flex: 1 }}>
+                    <FormField label="Thème du bureau">
+                      <Select
+                        value={desktopTheme}
+                        onChange={setDesktopTheme}
+                        options={themes.length > 0 ? themes.map((t) => ({ value: t.id, label: t.name })) : [{ value: desktopTheme, label: desktopTheme }]}
+                        disabled={!canManage}
+                      />
+                    </FormField>
+                  </div>
+                </div>
+
+                <div className="policy-mode-pills">
+                  <Button
+                    size="sm"
+                    variant={desktopThemePolicy === 'locked' ? 'primary' : 'default'}
+                    icon="lock"
+                    disabled={!canManage}
+                    onClick={() => setDesktopThemePolicy('locked')}
+                  >
+                    Obliger ce thème
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={desktopThemePolicy === 'unlocked' ? 'primary' : 'default'}
+                    icon="unlock"
+                    disabled={!canManage}
+                    onClick={() => setDesktopThemePolicy('unlocked')}
+                  >
+                    Autoriser le changement
+                  </Button>
+                </div>
+                <small className="muted">
+                  {desktopThemePolicy === 'locked'
+                    ? 'Verrouillé : l’utilisateur ne peut pas modifier le thème du bureau.'
+                    : 'Préconfiguré par défaut : l’utilisateur peut choisir un autre thème installé.'}
+                </small>
+              </div>
+            </Card>
+          </div>
+
+          <Card
+            title="Catalogue des thèmes du lycée (Boutique & Personnalisation)"
+            subtitle="Ajoutez des thèmes depuis KDE Store, autorisez-les pour les utilisateurs ou appliquez-les par défaut"
+          >
+            <div className="kiosk-grid">
+              {themesCatalog.map((t) => {
+                const isActive = (t.kind === 'login' ? loginTheme : desktopTheme) === t.id
+                return (
+                  <div key={t.id} className="setting-switch-row" style={{ alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <span
+                        className="theme-swatch-dot"
+                        style={{ background: t.swatch || THEME_SWATCHES[t.id] || '#0284c7' }}
+                      />
+                      <div className="setting-switch-info">
+                        <span className="setting-switch-title">
+                          {t.name} {isActive && <Badge tone="brand">Actif</Badge>}
+                        </span>
+                        <span className="setting-switch-desc">
+                          {t.kind === 'login' ? 'Connexion SDDM' : 'Bureau KDE'} · {t.source || 'Intégré'}
+                          {t.allowed_for_users === false ? ' · Masqué aux utilisateurs' : ' · Autorisé aux utilisateurs'}
+                        </span>
+                      </div>
+                    </div>
+                    {canManage && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <Button
+                          size="sm"
+                          variant={isActive ? 'primary' : 'default'}
+                          onClick={() => (t.kind === 'login' ? setLoginTheme(t.id) : setDesktopTheme(t.id))}
+                        >
+                          {isActive ? 'Sélectionné' : 'Utiliser'}
+                        </Button>
+                        <Toggle
+                          checked={t.allowed_for_users !== false}
+                          onChange={() => handleToggleThemeAllowed(t)}
+                          label={`Autoriser ${t.name}`}
+                        />
+                        <IconButton
+                          icon="pencil"
+                          label={`Modifier ${t.name}`}
+                          onClick={() => {
+                            setEditingTheme(t)
+                            setThemeStoreOpen(true)
+                          }}
+                        />
+                        {!t.builtin && (
+                          <IconButton
+                            icon="trash"
+                            label={`Supprimer ${t.name}`}
+                            onClick={() => handleDeleteTheme(t)}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </Card>
-          <Card title="Thème du poste & organisation" subtitle="Sidebar, thème bureau">
-            <div className="form-stack">
-              <FormField label="Thème bureau">
-                <Select
-                  value={desktopTheme}
-                  onChange={setDesktopTheme}
-                  options={themes.length > 0 ? themes.map((t) => ({ value: t.id, label: t.name })) : [{ value: desktopTheme, label: desktopTheme }]}
-                  disabled={!canManage}
-                />
-              </FormField>
-              <p className="muted" style={{ fontSize: 12 }}>
-                Politique : verrouillé — un seul thème imposé par le serveur.
-              </p>
+
+          <Card
+            title="Accès aux paramètres système KDE"
+            subtitle="Choisissez rôle par rôle quels modules de Configuration du système KDE sont accessibles ou bloqués"
+          >
+            <div className="setting-switch-row">
+              <div className="setting-switch-info">
+                <span className="setting-switch-title">Droits d’accès aux paramètres KDE (Élève, Professeur, Vie scolaire, Technicien)</span>
+                <span className="setting-switch-desc">
+                  La configuration détaillée par catégorie KDE (Apparence, Réseau, Utilisateurs, Écrans, Terminal…) est gérée dans la page dédiée.
+                </span>
+              </div>
+              {navigate && (
+                <Button variant="primary" icon="shield" onClick={() => navigate('parametres-kde')}>
+                  Ouvrir Paramètres KDE
+                </Button>
+              )}
             </div>
           </Card>
         </div>
       )}
 
-      {tab === 'lyuxapps' && (
-        <Card title="Applications Lyux" subtitle="Activer, désactiver ou remplacer">
-          <div className="stacked">
-            {lyuxApps.map((app) => (
-              <div key={app.id} className="key-value">
-                <span className="key-label">
-                  <strong>{app.name}</strong>
-                  <small className="muted"> ({app.id})</small>
-                </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Toggle checked={app.enabled} onChange={() => toggleLyuxApp(app.id)} label={app.enabled ? 'Activé' : 'Désactivé'} />
-                  {app.replaceable && canManage && (
-                    <Button size="sm" icon="refresh">Remplacer</Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
       {tab === 'desktop' && (
-        <div className="grid-1-1">
-          <Card title="Barre des tâches" subtitle="Applications par défaut">
-            <div className="form-stack">
-              {taskbarApps.map((app, idx) => (
-                <div key={idx} className="key-value">
-                  <span className="mono">{app}</span>
-                  {canManage && (
-                    <IconButton icon="trash" label={`Retirer ${app}`} onClick={() => setTaskbarApps((p) => p.filter((_, i) => i !== idx))} />
-                  )}
+        <div className="stacked">
+          <div className="grid-1-1">
+            <Card
+              title="Barre des tâches par défaut"
+              subtitle="Applications épinglées automatiquement à l’ouverture de session"
+            >
+              <div className="form-stack">
+                <div className="chip-list">
+                  {taskbarApps.map((app) => (
+                    <span key={app} className="app-chip">
+                      {app}
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="app-chip-remove"
+                          title={`Retirer ${app}`}
+                          onClick={() => setTaskbarApps((p) => p.filter((x) => x !== app))}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
                 </div>
-              ))}
-              {canManage && (
-                <Button size="sm" icon="plus" onClick={() => setTaskbarApps((p) => [...p, ''])}>Ajouter une application</Button>
-              )}
-            </div>
-          </Card>
-          <Card title="Icônes du bureau" subtitle="Applications par défaut">
-            <div className="form-stack">
-              {desktopIcons.map((app, idx) => (
-                <div key={idx} className="key-value">
-                  <span className="mono">{app}</span>
-                  {canManage && (
-                    <IconButton icon="trash" label={`Retirer ${app}`} onClick={() => setDesktopIcons((p) => p.filter((_, i) => i !== idx))} />
-                  )}
+                {canManage && (
+                  <>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        className="input"
+                        placeholder="Identifiant application (ex: org.kde.kate)"
+                        value={newTaskbarApp}
+                        onChange={(e) => setNewTaskbarApp(e.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        icon="plus"
+                        onClick={() => addUniqueApp(taskbarApps, setTaskbarApps, newTaskbarApp, setNewTaskbarApp)}
+                      >
+                        Ajouter
+                      </Button>
+                    </div>
+                    <div className="preset-row">
+                      <small className="muted">Ajout rapide :</small>
+                      {PRESET_APPS.filter((p) => !taskbarApps.includes(p.id)).map((p) => (
+                        <Button
+                          key={p.id}
+                          size="sm"
+                          onClick={() => addUniqueApp(taskbarApps, setTaskbarApps, p.id)}
+                        >
+                          + {p.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </Card>
+
+            <Card
+              title="Icônes sur le bureau"
+              subtitle="Raccourcis d’applications placés sur le bureau par défaut"
+            >
+              <div className="form-stack">
+                <div className="chip-list">
+                  {desktopIcons.map((app) => (
+                    <span key={app} className="app-chip">
+                      {app}
+                      {canManage && (
+                        <button
+                          type="button"
+                          className="app-chip-remove"
+                          title={`Retirer ${app}`}
+                          onClick={() => setDesktopIcons((p) => p.filter((x) => x !== app))}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ))}
                 </div>
-              ))}
-              {canManage && (
-                <Button size="sm" icon="plus" onClick={() => setDesktopIcons((p) => [...p, ''])}>Ajouter une icône</Button>
-              )}
-            </div>
-          </Card>
-          <Card title="Raccourcis web" subtitle="Sites sur le bureau">
-            <div className="form-stack">
-              {webShortcuts.map((s, idx) => (
-                <div key={idx} className="key-value">
-                  <span><strong>{s.name}</strong> <small className="muted">{s.url}</small></span>
-                  {canManage && (
-                    <IconButton icon="trash" label={`Retirer ${s.name}`} onClick={() => setWebShortcuts((p) => p.filter((_, i) => i !== idx))} />
-                  )}
-                </div>
-              ))}
-              {canManage && (
-                <Button size="sm" icon="plus" onClick={() => setWebShortcuts((p) => [...p, { name: '', url: '' }])}>Ajouter un raccourci</Button>
-              )}
-            </div>
-          </Card>
+                {canManage && (
+                  <>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        className="input"
+                        placeholder="Identifiant application (ex: libreoffice-writer)"
+                        value={newDesktopIcon}
+                        onChange={(e) => setNewDesktopIcon(e.target.value)}
+                      />
+                      <Button
+                        size="sm"
+                        icon="plus"
+                        onClick={() => addUniqueApp(desktopIcons, setDesktopIcons, newDesktopIcon, setNewDesktopIcon)}
+                      >
+                        Ajouter
+                      </Button>
+                    </div>
+                    <div className="preset-row">
+                      <small className="muted">Ajout rapide :</small>
+                      {PRESET_APPS.filter((p) => !desktopIcons.includes(p.id)).map((p) => (
+                        <Button
+                          key={p.id}
+                          size="sm"
+                          onClick={() => addUniqueApp(desktopIcons, setDesktopIcons, p.id)}
+                        >
+                          + {p.label}
+                        </Button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </Card>
+          </div>
+
+          <div className="grid-1-1">
+            <Card
+              title="Raccourcis web sur le bureau"
+              subtitle="Liens directs vers ENT, Pronote ou ressources du lycée"
+            >
+              <div className="form-stack">
+                {webShortcuts.map((s, idx) => (
+                  <div key={idx} className="setting-switch-row">
+                    <div className="setting-switch-info">
+                      <span className="setting-switch-title">{s.name}</span>
+                      <span className="setting-switch-desc">{s.url}</span>
+                    </div>
+                    {canManage && (
+                      <IconButton
+                        icon="trash"
+                        label={`Retirer ${s.name}`}
+                        onClick={() => setWebShortcuts((p) => p.filter((_, i) => i !== idx))}
+                      />
+                    )}
+                  </div>
+                ))}
+                {canManage && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input
+                      className="input"
+                      placeholder="Nom (ex: Pronote)"
+                      value={newShortcutName}
+                      onChange={(e) => setNewShortcutName(e.target.value)}
+                      style={{ flex: 1, minWidth: 120 }}
+                    />
+                    <input
+                      className="input"
+                      placeholder="https://..."
+                      value={newShortcutUrl}
+                      onChange={(e) => setNewShortcutUrl(e.target.value)}
+                      style={{ flex: 2, minWidth: 180 }}
+                    />
+                    <Button
+                      size="sm"
+                      icon="plus"
+                      onClick={() => {
+                        const n = newShortcutName.trim()
+                        const u = newShortcutUrl.trim()
+                        if (n && (u.startsWith('https://') || u.startsWith('http://'))) {
+                          setWebShortcuts((p) => [...p, { name: n, url: u }])
+                          setNewShortcutName('')
+                          setNewShortcutUrl('')
+                        } else {
+                          notify('Nom et URL http(s):// requis pour le raccourci.', 'warning')
+                        }
+                      }}
+                    >
+                      Ajouter
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            <Card
+              title="Applications système LyuX"
+              subtitle="Outils intégrés activés sur les postes clients"
+            >
+              <div className="form-stack">
+                {lyuxApps.map((app) => (
+                  <SettingSwitchRow
+                    key={app.id}
+                    title={app.name}
+                    desc={`Module client : ${app.id}`}
+                    checked={Boolean(app.enabled)}
+                    onChange={() => toggleLyuxApp(app.id)}
+                    disabled={!canManage}
+                  />
+                ))}
+              </div>
+            </Card>
+          </div>
         </div>
       )}
 
@@ -487,12 +942,13 @@ export default function Profils({ notify, permissions = {} }) {
                     </FormField>
                   </div>
 
-                  <FormField label="Mode d’exécution">
-                    <div className="inline-toggle">
-                      <Toggle checked={editKiosk} onChange={setEditKiosk} label="Verrouillage Kiosk" />
-                      <span>{editKiosk ? 'Bureau verrouillé (mode élève Kiosk)' : 'Bureau complet standard'}</span>
-                    </div>
-                  </FormField>
+                  <SettingSwitchRow
+                    title="Verrouillage Kiosk pour ce profil"
+                    desc={editKiosk ? 'Bureau verrouillé (adapté aux profils élèves)' : 'Bureau standard modifiable par l’utilisateur'}
+                    checked={editKiosk}
+                    onChange={setEditKiosk}
+                    disabled={!canManage}
+                  />
 
                   <FormField label={`Applications du catalogue signé (${editPackages.length} sélectionnée(s))`}>
                     <input
@@ -638,6 +1094,17 @@ export default function Profils({ notify, permissions = {} }) {
           </Modal>
         </>
       )}
+      <ThemeStoreModal
+        open={themeStoreOpen}
+        onClose={() => {
+          setThemeStoreOpen(false)
+          setEditingTheme(null)
+        }}
+        existingIds={existingThemeIds}
+        editingTheme={editingTheme}
+        onSaved={loadProfiles}
+        notify={notify}
+      />
     </>
   )
 }

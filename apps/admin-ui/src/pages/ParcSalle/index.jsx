@@ -3,6 +3,7 @@ import { Button, Card, PageActions } from '../../components.jsx'
 import { api } from '../../api/client.js'
 import RoomInfo from './components/RoomInfo.jsx'
 import MachineCards from './components/MachineCards.jsx'
+import SshExecModal from './components/SshExecModal.jsx'
 import './ParcSalle.css'
 
 export default function ParcSalle({
@@ -11,8 +12,11 @@ export default function ParcSalle({
   notify,
   navigate,
   navigateBuilding,
+  currentUser,
+  permissions = {},
 }) {
   const [machines, setMachines] = useState([])
+  const [sshModalOpen, setSshModalOpen] = useState(false)
 
   useEffect(() => {
     api.getMachines()
@@ -69,6 +73,9 @@ export default function ParcSalle({
     <>
       <PageActions>
         <Button icon="arrowLeft" onClick={() => navigateBuilding(building)}>Retour au bâtiment</Button>
+        {permissions['parc.ssh_exec'] !== false && (
+          <Button icon="server" onClick={() => setSshModalOpen(true)}>Commande SSH</Button>
+        )}
         <Button icon="lock" onClick={handleLockRoom}>Verrouiller la salle</Button>
         <Button variant="primary" icon="zap" onClick={handleWakeRoom}>
           Réveiller la salle
@@ -77,6 +84,14 @@ export default function ParcSalle({
 
       <RoomInfo building={building} room={room} machines={roomMachines} />
       <MachineCards building={building} room={room} machines={roomMachines} />
+      <SshExecModal
+        open={sshModalOpen}
+        onClose={() => setSshModalOpen(false)}
+        room={room}
+        machines={roomMachines}
+        currentUser={currentUser}
+        notify={notify}
+      />
     </>
   )
 }

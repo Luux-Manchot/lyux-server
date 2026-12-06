@@ -42,9 +42,14 @@ from profiles import (
     APPROVED_PACKAGES,
     APPROVED_THEMES,
     APPROVED_THEME_IDS,
+    DEFAULT_KDE_ACCESS,
+    DEFAULT_KIOSK_RESTRICTIONS,
+    DEFAULT_LOGIN_THEMES,
     DEFAULT_PROFILES,
     RESOLUTION_LAYERS,
+    ensure_desktop_policy,
     ensure_profiles_state,
+    ensure_themes_catalog,
     record_profile_audit,
     resolve_effective_profile,
 )
@@ -56,6 +61,7 @@ from sessions import (
     register_logout_db,
     stable_uid_for_username,
 )
+from ssh_ca import exec_ssh_batch, get_ssh_ca_public_key
 
 router = APIRouter(prefix="/api/v1", tags=["admin-ui"])
 
@@ -211,6 +217,8 @@ def _save_state(state: Dict[str, Any]) -> None:
 _STATE = _load_state()
 ensure_rbac_state(_STATE)
 ensure_profiles_state(_STATE)
+ensure_desktop_policy(_STATE)
+ensure_themes_catalog(_STATE)
 
 
 def _setup_to_dict(setup: Setup) -> Dict[str, Any]:
@@ -803,7 +811,7 @@ def create_role(req: RoleCreatePayload, authorization: Optional[str] = Header(de
     perms = req.permissions or {}
     for row in matrix:
         key = row.get("key")
-        row[role_id] = bool(perms.get(key, key == "dashboard.view"))
+        row[role_id] = bool(perms.get(key, False))
     ensure_rbac_state(_STATE)
     _save_state(_STATE)
     return {"status": "created", "role": new_role}
@@ -1097,6 +1105,7 @@ def client_nss_users(db: Session = Depends(get_db)):
             "gid": uid,
             "display_name": view["display_name"],
             "effective_role": view["effective_role"],
+            "is_supreme": bool(user.is_supreme),
             "home": f"/home/{uname}",
             "shell": "/bin/bash",
         })
@@ -1335,15 +1344,324 @@ class ProfilePilotPayload(BaseModel):
 def get_profiles(authorization: Optional[str] = Header(default=None)):
     _require_permission(authorization, "profiles.view")
     profiles, assignments = ensure_profiles_state(_STATE)
+    desktop_policy = ensure_desktop_policy(_STATE)
+    catalog = ensure_themes_catalog(_STATE)
     return {
         "profiles": list(profiles.values()),
         "assignments": assignments,
         "resolution_layers": RESOLUTION_LAYERS,
-        "approved_themes": APPROVED_THEMES,
+        "approved_themes": [t for t in catalog if t.get("kind", "desktop") == "desktop"],
+        "approved_login_themes": [t for t in catalog if t.get("kind") == "login"],
+        "themes_catalog": catalog,
         "approved_packages": APPROVED_PACKAGES,
+        "desktop_policy": desktop_policy,
         "audit_log": _STATE.get("profile_audit_log", []),
         "location_independent": True,
     }
+
+
+# ---------------------------------------------------------------------------
+# Catalogue & Boutique de thèmes KDE / SDDM (KDE Store OCS)
+# ---------------------------------------------------------------------------
+
+_CURATED_STORE_THEMES: List[Dict[str, Any]] = [
+    {"id": "Sweet", "name": "Sweet KDE", "kind": "desktop", "source": "KDE Store", "author": "EliverLara", "swatch": "#c026d3", "preview_url": "", "download_url": "https://store.kde.org/p/1294174"},
+    {"id": "Nordic", "name": "Nordic KDE", "kind": "desktop", "source": "KDE Store", "author": "EliverLara", "swatch": "#5e81ac", "preview_url": "", "download_url": "https://store.kde.org/p/1327093"},
+    {"id": "Graphite-kde", "name": "Graphite KDE", "kind": "desktop", "source": "KDE Store", "author": "vinceliuice", "swatch": "#334155", "preview_url": "", "download_url": "https://store.kde.org/p/1661959"},
+    {"id": "Layan-kde", "name": "Layan KDE", "kind": "desktop", "source": "KDE Store", "author": "vinceliuice", "swatch": "#4f46e5", "preview_url": "", "download_url": "https://store.kde.org/p/1325246"},
+    {"id": "McMojave-kde", "name": "McMojave KDE", "kind": "desktop", "source": "KDE Store", "author": "vinceliuice", "swatch": "#64748b", "preview_url": "", "download_url": "https://store.kde.org/p/1305025"},
+    {"id": "Sugar-Candy-SDDM", "name": "Sugar Candy (SDDM)", "kind": "login", "source": "KDE Store", "author": "MarianArlt", "swatch": "#ec4899", "preview_url": "", "download_url": "https://store.kde.org/p/1312658"},
+    {"id": "Corners-SDDM", "name": "Corners (SDDM)", "kind": "login", "source": "KDE Store", "author": "aczw", "swatch": "#0ea5e9", "preview_url": "", "download_url": "https://store.kde.org/p/1918432"},
+]
+
+
+class ThemeCreatePayload(BaseModel):
+    id: str
+    name: str
+    kind: str = "desktop"  # desktop | login
+    source: Optional[str] = "Manuel"
+    author: Optional[str] = ""
+    swatch: Optional[str] = "#0284c7"
+    preview_url: Optional[str] = ""
+    download_url: Optional[str] = ""
+    allowed_for_users: Optional[bool] = True
+
+
+class ThemeUpdatePayload(BaseModel):
+    name: Optional[str] = None
+    kind: Optional[str] = None
+    swatch: Optional[str] = None
+    preview_url: Optional[str] = None
+    download_url: Optional[str] = None
+    allowed_for_users: Optional[bool] = None
+
+
+@router.get("/themes")
+def list_themes_catalog(authorization: Optional[str] = Header(default=None)):
+    _require_permission(authorization, "profiles.view")
+    catalog = ensure_themes_catalog(_STATE)
+    return {
+        "themes": catalog,
+        "desktop_themes": [t for t in catalog if t.get("kind", "desktop") == "desktop"],
+        "login_themes": [t for t in catalog if t.get("kind") == "login"],
+    }
+
+
+@router.get("/themes/store/search")
+def search_kde_theme_store(
+    q: str = "",
+    kind: str = "all",
+    authorization: Optional[str] = Header(default=None),
+):
+    """Recherche des thèmes KDE / SDDM sur KDE Store (api.kde-look.org) avec fallback curaté."""
+    _require_permission(authorization, "profiles.view")
+    query = (q or "").strip()
+    kind_filter = (kind or "all").strip().lower()
+    results: List[Dict[str, Any]] = []
+
+    try:
+        import requests as _req
+        params: Dict[str, Any] = {"pagesize": 20, "format": "json"}
+        if query:
+            params["search"] = query
+        if kind_filter == "login":
+            params["categories"] = "101"
+        elif kind_filter == "desktop":
+            params["categories"] = "121"
+        resp = _req.get("https://api.kde-look.org/ocs/v1/content/data", params=params, timeout=6)
+        if resp.status_code == 200:
+            items = resp.json().get("data") or []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                tname = str(item.get("name") or "").strip()
+                if not tname:
+                    continue
+                typename = str(item.get("typename") or "").lower()
+                detected_kind = "login" if "sddm" in typename or "login" in typename else "desktop"
+                if kind_filter in ("desktop", "login") and detected_kind != kind_filter:
+                    continue
+                slug_id = re.sub(r"[^a-zA-Z0-9._-]+", "-", tname).strip("-") or f"kde-{item.get('id', 'theme')}"
+                results.append({
+                    "id": slug_id[:64],
+                    "store_id": str(item.get("id") or ""),
+                    "name": tname[:80],
+                    "kind": detected_kind,
+                    "typename": item.get("typename") or "KDE Theme",
+                    "source": "KDE Store",
+                    "author": str(item.get("personid") or "")[:64],
+                    "preview_url": str(item.get("previewpic1") or "")[:512],
+                    "download_url": str(item.get("downloadlink1") or "")[:1024],
+                    "swatch": "#0ea5e9" if detected_kind == "desktop" else "#0369a1",
+                })
+    except Exception:
+        pass
+
+    if not results:
+        q_low = query.lower()
+        for item in _CURATED_STORE_THEMES:
+            if kind_filter in ("desktop", "login") and item["kind"] != kind_filter:
+                continue
+            if q_low and q_low not in item["name"].lower() and q_low not in item["id"].lower():
+                continue
+            results.append(dict(item))
+
+    return {"results": results, "source": "KDE Store"}
+
+
+@router.post("/themes")
+def add_theme_to_catalog(req: ThemeCreatePayload, authorization: Optional[str] = Header(default=None)):
+    actor = _require_permission(authorization, "profiles.manage")["username"]
+    clean_id = re.sub(r"[^a-zA-Z0-9._-]+", "-", (req.id or "").strip()).strip("-")
+    if not clean_id or len(clean_id) > 64:
+        raise HTTPException(status_code=400, detail="Identifiant de thème invalide.")
+    kind = "login" if req.kind == "login" else "desktop"
+    catalog = ensure_themes_catalog(_STATE)
+    if any(t.get("id") == clean_id for t in catalog):
+        raise HTTPException(status_code=409, detail=f"Le thème '{clean_id}' existe déjà dans le catalogue.")
+
+    entry = {
+        "id": clean_id,
+        "name": (req.name or clean_id).strip()[:80],
+        "kind": kind,
+        "source": (req.source or "Manuel").strip()[:40],
+        "author": (req.author or "").strip()[:64],
+        "swatch": (req.swatch or "#0284c7").strip()[:16],
+        "preview_url": (req.preview_url or "").strip()[:512],
+        "download_url": (req.download_url or "").strip()[:1024],
+        "allowed_for_users": bool(req.allowed_for_users if req.allowed_for_users is not None else True),
+        "builtin": False,
+    }
+    catalog.append(entry)
+    record_profile_audit(_STATE, actor=actor, action="add_theme", profile_id=clean_id, detail=f"Thème ajouté ({kind})")
+    _save_state(_STATE)
+    return {"status": "created", "theme": entry}
+
+
+@router.patch("/themes/{theme_id}")
+def update_theme_in_catalog(
+    theme_id: str,
+    req: ThemeUpdatePayload,
+    authorization: Optional[str] = Header(default=None),
+):
+    actor = _require_permission(authorization, "profiles.manage")["username"]
+    catalog = ensure_themes_catalog(_STATE)
+    target = next((t for t in catalog if t.get("id") == theme_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Thème introuvable.")
+    if req.name is not None and req.name.strip():
+        target["name"] = req.name.strip()[:80]
+    if req.kind in ("desktop", "login"):
+        target["kind"] = req.kind
+    if req.swatch is not None and req.swatch.strip():
+        target["swatch"] = req.swatch.strip()[:16]
+    if req.preview_url is not None:
+        target["preview_url"] = req.preview_url.strip()[:512]
+    if req.download_url is not None:
+        target["download_url"] = req.download_url.strip()[:1024]
+    if req.allowed_for_users is not None:
+        target["allowed_for_users"] = bool(req.allowed_for_users)
+    record_profile_audit(_STATE, actor=actor, action="update_theme", profile_id=theme_id, detail="Thème modifié")
+    _save_state(_STATE)
+    return {"status": "updated", "theme": target}
+
+
+@router.delete("/themes/{theme_id}")
+def delete_theme_from_catalog(theme_id: str, authorization: Optional[str] = Header(default=None)):
+    actor = _require_permission(authorization, "profiles.manage")["username"]
+    catalog = ensure_themes_catalog(_STATE)
+    target = next((t for t in catalog if t.get("id") == theme_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Thème introuvable.")
+    if target.get("builtin"):
+        raise HTTPException(status_code=400, detail="Les thèmes intégrés ne peuvent pas être supprimés.")
+    _STATE["themes_catalog"] = [t for t in catalog if t.get("id") != theme_id]
+    record_profile_audit(_STATE, actor=actor, action="delete_theme", profile_id=theme_id, detail="Thème retiré du catalogue")
+    _save_state(_STATE)
+    return {"status": "deleted", "id": theme_id}
+
+
+class DesktopPolicyPayload(BaseModel):
+    login_theme: Optional[str] = None
+    login_theme_policy: Optional[str] = None
+    desktop_theme: Optional[str] = None
+    desktop_theme_policy: Optional[str] = None
+    lyux_apps: Optional[List[Dict[str, Any]]] = None
+    taskbar_apps: Optional[List[str]] = None
+    desktop_icons: Optional[List[str]] = None
+    web_shortcuts: Optional[List[Dict[str, str]]] = None
+    kiosk_restrictions: Optional[Dict[str, bool]] = None
+    kde_access: Optional[Dict[str, Dict[str, bool]]] = None
+
+
+_THEME_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
+_APP_ID_RE = re.compile(r"^[a-zA-Z0-9._+-]{1,64}$")
+
+
+@router.get("/profiles/desktop-policy")
+def get_desktop_policy(authorization: Optional[str] = Header(default=None)):
+    _require_permission(authorization, "profiles.view")
+    policy = ensure_desktop_policy(_STATE)
+    return {
+        "desktop_policy": policy,
+        "approved_themes": APPROVED_THEMES,
+        "approved_login_themes": DEFAULT_LOGIN_THEMES,
+    }
+
+
+@router.put("/profiles/desktop-policy")
+def update_desktop_policy(req: DesktopPolicyPayload, authorization: Optional[str] = Header(default=None)):
+    actor = _require_permission(authorization, "profiles.manage")["username"]
+    policy = dict(ensure_desktop_policy(_STATE))
+
+    if req.login_theme is not None:
+        lt = req.login_theme.strip()
+        if not _THEME_ID_RE.match(lt):
+            raise HTTPException(status_code=400, detail="Identifiant de thème de connexion invalide.")
+        policy["login_theme"] = lt
+    if req.login_theme_policy is not None:
+        policy["login_theme_policy"] = "unlocked" if req.login_theme_policy == "unlocked" else "locked"
+    if req.desktop_theme is not None:
+        dt = req.desktop_theme.strip()
+        if not _THEME_ID_RE.match(dt):
+            raise HTTPException(status_code=400, detail="Identifiant de thème bureau invalide.")
+        policy["desktop_theme"] = dt
+    if req.desktop_theme_policy is not None:
+        policy["desktop_theme_policy"] = "unlocked" if req.desktop_theme_policy == "unlocked" else "locked"
+
+    if req.lyux_apps is not None:
+        cleaned_apps = []
+        for item in req.lyux_apps:
+            if not isinstance(item, dict):
+                continue
+            aid = str(item.get("id") or "").strip()
+            if not _APP_ID_RE.match(aid):
+                continue
+            cleaned_apps.append({
+                "id": aid,
+                "name": str(item.get("name") or aid).strip()[:80],
+                "enabled": bool(item.get("enabled", False)),
+                "replaceable": bool(item.get("replaceable", True)),
+            })
+        policy["lyux_apps"] = cleaned_apps
+
+    if req.taskbar_apps is not None:
+        policy["taskbar_apps"] = [a.strip() for a in req.taskbar_apps if a and _APP_ID_RE.match(a.strip())]
+    if req.desktop_icons is not None:
+        policy["desktop_icons"] = [a.strip() for a in req.desktop_icons if a and _APP_ID_RE.match(a.strip())]
+
+    if req.web_shortcuts is not None:
+        cleaned_shortcuts = []
+        for sc in req.web_shortcuts:
+            if not isinstance(sc, dict):
+                continue
+            name = str(sc.get("name") or "").strip()[:64]
+            url = str(sc.get("url") or "").strip()[:512]
+            if not name or not (url.startswith("https://") or url.startswith("http://")):
+                raise HTTPException(status_code=400, detail=f"Raccourci web invalide : {name or url}")
+            cleaned_shortcuts.append({"name": name, "url": url})
+        policy["web_shortcuts"] = cleaned_shortcuts
+
+    if req.kiosk_restrictions is not None:
+        kiosk = dict(policy.get("kiosk_restrictions") or DEFAULT_KIOSK_RESTRICTIONS)
+        for k in DEFAULT_KIOSK_RESTRICTIONS:
+            if k in req.kiosk_restrictions:
+                kiosk[k] = bool(req.kiosk_restrictions[k])
+        policy["kiosk_restrictions"] = kiosk
+
+    if req.kde_access is not None:
+        kde_acc = {k: dict(v) for k, v in (policy.get("kde_access") or DEFAULT_KDE_ACCESS).items()}
+        for mod_id, defaults in DEFAULT_KDE_ACCESS.items():
+            patch_mod = req.kde_access.get(mod_id)
+            if isinstance(patch_mod, dict):
+                kde_acc[mod_id] = {
+                    role_k: bool(patch_mod.get(role_k, kde_acc.get(mod_id, defaults).get(role_k, False)))
+                    for role_k in ("eleve", "enseignant", "viesco", "technicien")
+                }
+        policy["kde_access"] = kde_acc
+        # Synchroniser les flags Kiosk principaux pour les postes élèves
+        kiosk = dict(policy.get("kiosk_restrictions") or DEFAULT_KIOSK_RESTRICTIONS)
+        kiosk["lock_users_kcm"] = not kde_acc["kcm_users"]["eleve"]
+        kiosk["lock_network_kcm"] = not kde_acc["kcm_networkmanagement"]["eleve"]
+        kiosk["lock_sddm_kcm"] = not kde_acc["kcm_sddm"]["eleve"]
+        kiosk["lock_updates_kcm"] = not kde_acc["kcm_updates"]["eleve"]
+        kiosk["lock_wallpaper"] = not kde_acc["kcm_wallpaper"]["eleve"]
+        kiosk["lock_panels"] = not kde_acc["kcm_panels"]["eleve"]
+        kiosk["disable_shell_access"] = not kde_acc["action_shell_access"]["eleve"]
+        policy["kiosk_restrictions"] = kiosk
+
+    policy["updated_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    _STATE["desktop_policy"] = policy
+    record_profile_audit(_STATE, actor=actor, action="update_desktop_policy", profile_id="desktop_policy", detail="Politique visuelle et KDE Kiosk mise à jour")
+    _save_state(_STATE)
+    return {"status": "updated", "desktop_policy": policy}
+
+
+@router.get("/client/desktop-policy")
+def get_client_desktop_policy():
+    """Politique visuelle, SDDM, bureau et restrictions KDE Kiosk destinée aux postes clients."""
+    policy = ensure_desktop_policy(_STATE)
+    return {"desktop_policy": policy}
 
 
 @router.post("/profiles")
@@ -1630,4 +1948,151 @@ def delete_user(
         db.rollback()
         raise
     return {"status": "deleted", "username": target}
+
+
+# ---------------------------------------------------------------------------
+# Administration SSH nominative (CA éphémère)
+# ---------------------------------------------------------------------------
+
+_SSH_LOCK = threading.Lock()
+
+
+def is_machine_ssh_enabled(hostname: str) -> bool:
+    key = (hostname or "").strip().upper()
+    if not key:
+        return False
+    return bool(_STATE.get("ssh_enabled_machines", {}).get(key, False))
+
+
+def set_machine_ssh_enabled(hostname: str, enabled: bool) -> None:
+    key = (hostname or "").strip().upper()
+    if not key:
+        return
+    with _SSH_LOCK:
+        mapping = _STATE.setdefault("ssh_enabled_machines", {})
+        mapping[key] = bool(enabled)
+        _save_state(_STATE)
+
+
+class SshExecPayload(BaseModel):
+    command: str
+    room_id: Optional[str] = None
+    hostnames: Optional[List[str]] = None
+    timeout: Optional[int] = 15
+
+
+@router.get("/client/ssh-ca")
+def get_client_ssh_ca():
+    """Retourne uniquement la clé publique de la CA SSH serveur (jamais la clé privée)."""
+    try:
+        pub_key = get_ssh_ca_public_key(DATA_DIR / "keys")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"CA SSH indisponible : {exc}") from exc
+    return {"algorithm": "ssh-ed25519", "public_key": pub_key}
+
+
+@router.post("/parc/ssh/exec")
+def exec_parc_ssh(
+    req: SshExecPayload,
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Exécute une commande SSH sur une machine ou une salle avec le compte de l'admin connecté."""
+    actor_view = _require_permission(authorization, "parc.ssh_exec")
+    if not (actor_view.get("is_supreme") or actor_view.get("effective_role") == "admin"):
+        raise HTTPException(
+            status_code=403,
+            detail="Seuls les comptes Administrateur ou Suprême peuvent exécuter des commandes SSH.",
+        )
+
+    command = (req.command or "").strip()
+    if not command or "\x00" in command or len(command) > 1000:
+        raise HTTPException(status_code=400, detail="Commande invalide ou trop longue (max 1000 caractères).")
+
+    timeout = max(3, min(60, int(req.timeout or 15)))
+    all_machines = crud.get_machines(db)
+
+    wanted_hosts = {h.strip().upper() for h in (req.hostnames or []) if h and h.strip()}
+    selected = []
+    for m in all_machines:
+        if wanted_hosts:
+            if m.hostname.upper() in wanted_hosts:
+                selected.append(m)
+        elif req.room_id and m.room_id == req.room_id:
+            selected.append(m)
+
+    if not selected:
+        raise HTTPException(status_code=404, detail="Aucun poste cible trouvé.")
+
+    targets: List[Dict[str, str]] = []
+    skipped_results: List[Dict[str, Any]] = []
+    for m in selected:
+        if not is_machine_ssh_enabled(m.hostname):
+            skipped_results.append({
+                "hostname": m.hostname,
+                "ip": m.ip_address or "",
+                "ok": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": "Administration SSH non autorisée à l'enrôlement sur ce poste.",
+                "duration_ms": 0,
+            })
+        elif not (m.ip_address or "").strip():
+            skipped_results.append({
+                "hostname": m.hostname,
+                "ip": "",
+                "ok": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": "Adresse IP inconnue pour ce poste.",
+                "duration_ms": 0,
+            })
+        else:
+            targets.append({"hostname": m.hostname, "ip": m.ip_address.strip()})
+
+    try:
+        exec_results = exec_ssh_batch(
+            DATA_DIR / "keys",
+            targets,
+            actor_view["username"],
+            command,
+            timeout=timeout,
+        ) if targets else []
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Erreur d'exécution SSH : {exc}") from exc
+
+    all_results = exec_results + skipped_results
+
+    audit_entry = {
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "actor": actor_view["username"],
+        "is_supreme": bool(actor_view.get("is_supreme")),
+        "effective_role": actor_view.get("effective_role"),
+        "room_id": req.room_id or "",
+        "targets": [m.hostname for m in selected],
+        "command": command,
+        "ok_count": sum(1 for r in all_results if r.get("ok")),
+        "total_count": len(all_results),
+    }
+    with _SSH_LOCK:
+        logs = _STATE.setdefault("ssh_audit_log", [])
+        logs.insert(0, audit_entry)
+        _STATE["ssh_audit_log"] = logs[:200]
+        _save_state(_STATE)
+
+    return {
+        "actor": actor_view["username"],
+        "is_supreme": bool(actor_view.get("is_supreme")),
+        "effective_role": actor_view.get("effective_role"),
+        "command": command,
+        "results": all_results,
+    }
+
+
+@router.get("/parc/ssh/audit")
+def get_parc_ssh_audit(authorization: Optional[str] = Header(default=None)):
+    """Retourne l'historique d'audit des commandes SSH exécutées."""
+    _require_permission(authorization, "parc.ssh_exec")
+    return {"logs": _STATE.get("ssh_audit_log", [])}
+
 

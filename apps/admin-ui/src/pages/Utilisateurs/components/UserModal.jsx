@@ -7,7 +7,6 @@ export default function UserModal({ open, onClose, onCreated, notify }) {
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [role, setRole] = useState('eleve')
-  const [classe, setClasse] = useState('')
   const [password, setPassword] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -31,7 +30,6 @@ export default function UserModal({ open, onClose, onCreated, notify }) {
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         role,
-        classe: classe.trim() || 'Sans affectation',
         ...(password.trim() ? { password: password.trim() } : {}),
       })
       const initialPassword = res?.initial_password || res?.user?.password || ''
@@ -39,7 +37,6 @@ export default function UserModal({ open, onClose, onCreated, notify }) {
       setFirstName('')
       setLastName('')
       setRole('eleve')
-      setClasse('')
       setPassword('')
       if (onCreated) onCreated({ username, initialPassword })
       onClose()
@@ -64,12 +61,11 @@ export default function UserModal({ open, onClose, onCreated, notify }) {
       }
     >
       <div className="form-grid">
-        <FormField label="Prénom"><input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Ex. Camille" /></FormField>
-        <FormField label="Nom"><input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Ex. Rousseau" /></FormField>
+        <FormField label="Prénom"><input value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="Prénom" /></FormField>
+        <FormField label="Nom"><input value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="Nom" /></FormField>
         <FormField label="Rôle principal">
           <Select value={role} onChange={setRole} options={Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }))} />
         </FormField>
-        <FormField label="Classe"><input value={classe} onChange={(e) => setClasse(e.target.value)} placeholder="Ex. 1G1" /></FormField>
         <FormField label="Mot de passe (optionnel)" hint="Laissez vide : mot de passe aléatoire généré côté serveur (affiché une seule fois)">
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Généré aléatoirement par défaut" />
         </FormField>

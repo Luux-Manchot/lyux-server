@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Avatar, Badge, Button, Card, IconButton, Modal, Select, Toolbar } from '../../../components.jsx'
 import { Icon } from '../../../icons.jsx'
 import { api } from '../../../api/client.js'
@@ -123,7 +123,7 @@ function RolePicker({ options, selectedRoles, labelFor, disabled = false, onChan
               <span className="info-value is-empty">Aucun rôle</span>
             ) : (
               selectedRoles.map((role) => (
-                <span className="role-chip" key={role}>{labelFor(role)}</span>
+                <Badge key={role} tone={ROLE_TONES[role] || 'neutral'} dot>{labelFor(role)}</Badge>
               ))
             )}
           </span>
@@ -143,7 +143,7 @@ function RolePicker({ options, selectedRoles, labelFor, disabled = false, onChan
                       checked={checked}
                       onChange={() => onChange(option.value)}
                     />
-                    <span>{option.label}</span>
+                    <Badge tone={ROLE_TONES[option.value] || 'neutral'} dot>{option.label}</Badge>
                   </label>
                 )
               })}
@@ -162,13 +162,21 @@ export default function UsersPanel({
   onSearch,
   roleFilter,
   onRoleFilterChange,
+  tagFilter = 'all',
+  onTagFilterChange,
+  sortBy = 'name-asc',
+  onSortByChange,
+  groupBy = 'none',
+  onGroupByChange,
   rows,
-  classes = [],
+  allUsers = [],
+  tags = [],
   machines = [],
   canManage = true,
   onUserUpdated,
   onAddUser,
   onImportCsv,
+  onManageTags,
   oneTimeSecret = null,
   onClearOneTimeSecret,
 }) {
@@ -234,11 +242,7 @@ export default function UsersPanel({
     ? machines.find((m) => (m.user || '').toLowerCase() === selected.username.toLowerCase())
     : null
 
-  const groups = selected
-    ? (Array.isArray(selected.groups) && selected.groups.length > 0
-      ? selected.groups
-      : (selected.classe && selected.classe !== '—' ? [selected.classe] : []))
-    : []
+  const groups = selected && Array.isArray(selected.groups) ? selected.groups : []
 
   const roleOptions = roleCatalog.length > 0
     ? roleCatalog
@@ -392,6 +396,76 @@ export default function UsersPanel({
   const isDisabled = selected?.status === 'disabled'
   const isSupreme = Boolean(selected?.is_supreme)
 
+  const tagOptions = useMemo(() => {
+    const set = new Set()
+    for (const t of tags) if (t.name) set.add(t.name)
+    for (const u of allUsers) {
+      for (const g of u.groups || []) if (g) set.add(g)
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'fr'))
+  }, [tags, allUsers])
+
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+    roleFilter !== 'all' ||
+    tagFilter !== 'all' ||
+    sortBy !== 'name-asc' ||
+    groupBy !== 'none'
+  )
+
+  const resetFilters = () => {
+    onSearch?.('')
+    onRoleFilterChange?.('all')
+    onTagFilterChange?.('all')
+    onSortByChange?.('name-asc')
+    onGroupByChange?.('none')
+  }
+
+  const groupedRows = useMemo(() => {
+    if (groupBy === 'none') return [{ key: 'all', label: null, items: rows }]
+    const groupsMap = new Map()
+    const pushTo = (key, label, user) => {
+      if (!groupsMap.has(key)) groupsMap.set(key, { key, label, items: [] })
+      groupsMap.get(key).items.push(user)
+    }
+    for (const user of rows) {
+      if (groupBy === 'role') {
+        const lbl = user.roleName || roleLabel(user.role)
+        pushTo(user.role, lbl, user)
+      } else if (groupBy === 'tag') {
+        if (!user.groups || user.groups.length === 0) {
+          pushTo('__none__', 'Sans tag', user)
+        } else {
+          for (const g of user.groups) pushTo(g.toLowerCase(), g, user)
+        }
+      }
+    }
+    return Array.from(groupsMap.values()).sort((a, b) => (a.label || '').localeCompare(b.label || '', 'fr'))
+  }, [rows, groupBy])
+
+  const renderUserItem = (user) => {
+    const subParts = [user.username]
+    if (Array.isArray(user.groups) && user.groups.length > 0) {
+      subParts.push(user.groups.join(', '))
+    }
+    return (
+      <button
+        type="button"
+        key={user.id || user.username}
+        className={`user-list-item ${selected?.username === user.username ? 'selected' : ''}`}
+        onClick={() => setSelectedUsername(user.username)}
+      >
+        <div className="user-list-meta">
+          <strong>{user.displayName || user.username}</strong>
+          <small className="mono">{subParts.join(' · ')}</small>
+        </div>
+        <Badge tone={ROLE_TONES[user.role] || 'neutral'}>
+          {user.roleName || roleLabel(user.role)}
+        </Badge>
+      </button>
+    )
+  }
+
   return (
     <>
       <div className="users-split">
@@ -400,6 +474,11 @@ export default function UsersPanel({
           subtitle={`${rows.length} affiché(s)`}
           actions={(onAddUser || onImportCsv) && (
             <div style={{ display: 'flex', gap: '8px' }}>
+              {onManageTags && (
+                <Button size="sm" icon="layers" onClick={onManageTags}>
+                  Tags
+                </Button>
+              )}
               {onImportCsv && (
                 <Button size="sm" icon="file" onClick={onImportCsv}>
                   Importer CSV
@@ -413,38 +492,79 @@ export default function UsersPanel({
             </div>
           )}
         >
-          <Toolbar
-            search={search}
-            onSearch={onSearch}
-            placeholder="Rechercher un compte…"
-            filters={
-              <Select
-                label="Rôle"
-                value={roleFilter}
-                onChange={onRoleFilterChange}
-                options={[{ value: 'all', label: 'Tous les rôles' }, ...roleOptions]}
-              />
-            }
-          />
+          <div className="users-filters-bar">
+            <div className="users-search-row">
+              <div className="users-search-input-wrap">
+                <Icon name="search" size={13} />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => onSearch(e.target.value)}
+                  placeholder="Rechercher…"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="users-search-clear"
+                    onClick={() => onSearch('')}
+                    aria-label="Effacer la recherche"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              {hasActiveFilters && (
+                <Button size="sm" onClick={resetFilters} title="Réinitialiser les filtres">
+                  Réinit.
+                </Button>
+              )}
+            </div>
+
+            <div className="users-filters-grid">
+              <select value={roleFilter} onChange={(e) => onRoleFilterChange(e.target.value)} aria-label="Filtrer par rôle">
+                <option value="all">Tous les rôles</option>
+                {roleOptions.map((r) => (
+                  <option key={r.value} value={r.value}>{r.label}</option>
+                ))}
+              </select>
+
+              <select value={tagFilter} onChange={(e) => onTagFilterChange?.(e.target.value)} aria-label="Filtrer par tag">
+                <option value="all">Tous les tags</option>
+                <option value="__none__">Sans tag</option>
+                {tagOptions.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+
+              <select value={sortBy} onChange={(e) => onSortByChange?.(e.target.value)} aria-label="Trier les comptes">
+                <option value="name-asc">Tri : Nom (A → Z)</option>
+                <option value="name-desc">Tri : Nom (Z → A)</option>
+                <option value="username-asc">Tri : Identifiant</option>
+                <option value="role">Tri : Rôle</option>
+              </select>
+
+              <select value={groupBy} onChange={(e) => onGroupByChange?.(e.target.value)} aria-label="Classifier par">
+                <option value="none">Vue : Liste simple</option>
+                <option value="role">Classer : Par rôle</option>
+                <option value="tag">Classer : Par tag</option>
+              </select>
+            </div>
+          </div>
+
           <div className="users-list">
             {rows.length === 0 ? (
               <p className="muted" style={{ margin: '8px 0' }}>Aucun compte trouvé.</p>
             ) : (
-              rows.map((user) => (
-                <button
-                  type="button"
-                  key={user.id || user.username}
-                  className={`user-list-item ${selected?.username === user.username ? 'selected' : ''}`}
-                  onClick={() => setSelectedUsername(user.username)}
-                >
-                  <div className="user-list-meta">
-                    <strong>{user.displayName || user.username}</strong>
-                    <small className="mono">{user.username}</small>
-                  </div>
-                  <Badge tone={ROLE_TONES[user.role] || 'neutral'}>
-                    {roleLabel(user.role)}
-                  </Badge>
-                </button>
+              groupedRows.map((grp) => (
+                <React.Fragment key={grp.key}>
+                  {grp.label && (
+                    <div className="users-group-header">
+                      <span>{grp.label}</span>
+                      <span>{grp.items.length}</span>
+                    </div>
+                  )}
+                  {grp.items.map(renderUserItem)}
+                </React.Fragment>
               ))
             )}
           </div>
@@ -512,27 +632,26 @@ export default function UsersPanel({
                   disabled={!canManage || isSupreme}
                   onChange={toggleRole}
                 />
-                <InfoRow
-                  label="Classe / service"
-                  value={selected.classe === '—' ? '' : selected.classe}
-                  editable
-                  disabled={!canManage}
-                  placeholder="Aucune affectation"
-                  onSave={saveClasse}
-                />
                 <InfoRow label="Application par défaut" value={selected.app || ''} placeholder="Standard" />
 
                 <div className="detail-block">
-                  <span className="info-label">Groupes & partages</span>
+                  <div className="detail-block-head">
+                    <span className="info-label" style={{ marginBottom: 0 }}>Tags</span>
+                    {onManageTags && (
+                      <Button size="sm" icon="layers" onClick={onManageTags}>
+                        Gérer les tags
+                      </Button>
+                    )}
+                  </div>
                   <div className="group-chips" style={{ marginBottom: 8 }}>
                     {groups.length === 0 ? (
-                      <span className="muted" style={{ fontSize: 11.5 }}>Aucun groupe attribué</span>
+                      <span className="muted" style={{ fontSize: 11.5 }}>Aucun tag attribué</span>
                     ) : (
                       groups.map((group) => (
                         <span className="group-chip" key={group}>
                           {group}
                           {canManage && (
-                            <button type="button" onClick={() => handleRemoveGroup(group)} title="Retirer du groupe">
+                            <button type="button" onClick={() => handleRemoveGroup(group)} title="Retirer ce tag">
                               <Icon name="close" size={11} />
                             </button>
                           )}
@@ -542,10 +661,29 @@ export default function UsersPanel({
                   </div>
                   {canManage && (
                     <div className="user-inline-form">
+                      {tagOptions.filter((t) => !groups.includes(t)).length > 0 && (
+                        <select
+                          value=""
+                          onChange={(event) => {
+                            const chosen = event.target.value
+                            if (chosen) {
+                              run(
+                                () => api.updateUser(selected.username, { groups: [...groups, chosen] }),
+                                `Tag « ${chosen} » ajouté à ${selected.username}.`
+                              )
+                            }
+                          }}
+                        >
+                          <option value="">Choisir un tag existant…</option>
+                          {tagOptions.filter((t) => !groups.includes(t)).map((t) => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </select>
+                      )}
                       <input
                         value={newGroup}
                         onChange={(event) => setNewGroup(event.target.value)}
-                        placeholder="Ajouter un groupe (ex. Spé NSI, Profs_Maths)…"
+                        placeholder="Ajouter un tag…"
                         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); handleAddGroup() } }}
                       />
                       <Button size="sm" icon="plus" onClick={handleAddGroup}>Ajouter</Button>

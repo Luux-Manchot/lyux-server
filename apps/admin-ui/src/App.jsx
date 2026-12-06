@@ -11,13 +11,11 @@ import ParcSalle from './pages/ParcSalle/index.jsx'
 
 import Paquets from './pages/Paquets/index.jsx'
 import Utilisateurs from './pages/Utilisateurs/index.jsx'
-import Classes from './pages/Classes/index.jsx'
 import Logiciels from './pages/Logiciels/index.jsx'
 import Profils from './pages/Profils/index.jsx'
 import Identite from './pages/Identite/index.jsx'
 import Integrations from './pages/Integrations/index.jsx'
 import Reglages from './pages/Reglages/index.jsx'
-import Setup from './pages/Setup/index.jsx'
 import Login from './pages/Login/index.jsx'
 import Onboarding from './pages/Onboarding/index.jsx'
 import { api, getToken, setToken } from './api/client.js'
@@ -47,16 +45,14 @@ const NAV_GROUPS = [
     label: 'Utilisateurs & Droits',
     items: [
       { id: 'utilisateurs', label: 'Utilisateurs', icon: 'users', perm: 'users.view' },
-      { id: 'classes', label: 'Classes & groupes', icon: 'layers', perm: 'users.view' },
       { id: 'identite', label: 'Rôles & Permissions', icon: 'shield', perm: 'roles.view' },
     ],
   },
   {
     label: 'Administration',
     items: [
-      { id: 'setup', label: 'Établissement', icon: 'graduation', perm: 'setup.manage' },
       { id: 'integrations', label: 'Services & Modules', icon: 'puzzle', perm: 'setup.manage' },
-      { id: 'reglages', label: 'Paramètres serveur', icon: 'settings', perm: 'setup.manage' },
+      { id: 'reglages', label: 'Paramètres', icon: 'settings', perm: 'setup.manage' },
     ],
   },
 ]
@@ -81,11 +77,9 @@ const PAGES = {
 
   paquets: Paquets,
   utilisateurs: Utilisateurs,
-  classes: Classes,
   logiciels: Logiciels,
   profils: Profils,
   identite: Identite,
-  setup: Setup,
   integrations: Integrations,
   reglages: Reglages,
 }
@@ -101,6 +95,7 @@ export default function App() {
   const [rooms, setRooms] = useState([])
   const [notifications, setNotifications] = useState([])
   const [route, setRoute] = useState(readRoute)
+  const [usersRoleFilterIntent, setUsersRoleFilterIntent] = useState(null)
   const [buildingModalOpen, setBuildingModalOpen] = useState(false)
   const [newBuildingName, setNewBuildingName] = useState('')
   const [parcExpanded, setParcExpanded] = useState(() => readRoute().page === 'parc')
@@ -466,6 +461,24 @@ export default function App() {
 
   const displayName = user.display_name || user.username || 'Administrateur'
   const roleLabel = user.effective_role_name || (user.role === 'admin' ? 'Administrateur' : user.role)
+  const canAccessAdminPanel = user.is_supreme || user.permissions?.['dashboard.view'] !== false
+
+  if (!canAccessAdminPanel) {
+    return (
+      <div className="login-shell">
+        <div className="card" style={{ padding: 24, maxWidth: 440, textAlign: 'center' }}>
+          <h3 style={{ marginTop: 0 }}>Accès à l'Admin Panel refusé</h3>
+          <p className="muted">
+            Le rôle <strong>{roleLabel}</strong> ({user.username}) ne dispose pas de la permission d'accès à l'interface d'administration.
+          </p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleLogout}>
+            Se déconnecter
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   const canAccessActivePage = hasPerm(PAGE_PERMS[activePage])
 
   // Titre de page / fil d'Ariane affiché dans la barre supérieure (sans « Accueil »).
@@ -784,7 +797,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main id="main" className={`p-3 ${activePage === 'utilisateurs' ? 'users-page-main' : ''} ${activePage === 'logiciels' ? 'logiciels-page-main' : ''}`}>
+      <main id="main" className={`p-3 ${activePage === 'utilisateurs' ? 'users-page-main' : ''} ${activePage === 'logiciels' ? 'logiciels-page-main' : ''} ${activePage === 'identite' ? 'identite-page-main' : ''} ${activePage === 'reglages' ? 'reglages-page-main' : ''}`}>
         <div id="pjax-container">
           <section className="content">
             {!canAccessActivePage ? (
@@ -804,6 +817,7 @@ export default function App() {
                 notify={notify}
                 navigate={navigate}
                 navigateBuilding={navigateBuilding}
+                currentUser={user}
                 permissions={userPerms || {}}
               />
             ) : (route.page === 'parc' && route.child ? (
@@ -826,6 +840,12 @@ export default function App() {
                 onCreateBuilding={openBuildingModal}
                 currentUser={user}
                 permissions={userPerms || {}}
+                initialRoleFilter={usersRoleFilterIntent}
+                onConsumeRoleFilter={() => setUsersRoleFilterIntent(null)}
+                onFilterUsersByRole={(roleId) => {
+                  setUsersRoleFilterIntent(roleId)
+                  navigate('utilisateurs')
+                }}
                 onSetupSaved={(nextSetup) => {
                   setSetupStatus(nextSetup)
                   refreshServerData()

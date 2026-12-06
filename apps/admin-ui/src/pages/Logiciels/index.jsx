@@ -12,10 +12,19 @@ const slugify = (value) => value
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-|-$/g, '')
 
+const normalizeText = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .trim()
+
 export default function Logiciels({ notify }) {
   const [catalog, setCatalog] = useState([])
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
+  const [sourceFilter, setSourceFilter] = useState('all')
+  const [sortBy, setSortBy] = useState('name-asc')
+  const [groupBy, setGroupBy] = useState('none')
   const [showAppModal, setShowAppModal] = useState(false)
   const [focusId, setFocusId] = useState(null)
 
@@ -39,15 +48,52 @@ export default function Logiciels({ notify }) {
       .catch(() => {})
   }, [])
 
-  const categories = ['all', ...new Set(catalog.map((app) => app.category))]
+  const categories = useMemo(
+    () => ['all', ...new Set(catalog.map((app) => app.category).filter(Boolean))],
+    [catalog]
+  )
+
+  const sources = useMemo(
+    () => ['all', ...new Set(catalog.map((app) => app.source).filter((s) => s && s !== '—'))],
+    [catalog]
+  )
 
   const filteredApps = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    return catalog.filter((app) => {
+    const term = normalizeText(search)
+    const filtered = catalog.filter((app) => {
       if (category !== 'all' && app.category !== category) return false
-      return !term || app.name.toLowerCase().includes(term) || app.version.includes(term)
+      if (sourceFilter !== 'all' && app.source !== sourceFilter) return false
+      if (!term) return true
+      const haystack = normalizeText([
+        app.name,
+        app.id,
+        app.package,
+        app.category,
+        app.source,
+        app.format,
+        app.version,
+        app.description,
+      ].join(' '))
+      return haystack.includes(term)
     })
-  }, [catalog, search, category])
+
+    const sorted = [...filtered]
+    sorted.sort((a, b) => {
+      if (sortBy === 'name-desc') {
+        return (b.name || '').localeCompare(a.name || '', 'fr', { sensitivity: 'base' })
+      }
+      if (sortBy === 'category') {
+        const cmp = (a.category || '').localeCompare(b.category || '', 'fr', { sensitivity: 'base' })
+        return cmp !== 0 ? cmp : (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' })
+      }
+      if (sortBy === 'source') {
+        const cmp = (a.source || '').localeCompare(b.source || '', 'fr', { sensitivity: 'base' })
+        return cmp !== 0 ? cmp : (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' })
+      }
+      return (a.name || '').localeCompare(b.name || '', 'fr', { sensitivity: 'base' })
+    })
+    return sorted
+  }, [catalog, search, category, sourceFilter, sortBy])
 
   const handleAdd = async (values) => {
     const baseId = slugify(values.name) || 'logiciel'
@@ -97,6 +143,13 @@ export default function Logiciels({ notify }) {
         category={category}
         onCategoryChange={setCategory}
         categories={categories}
+        sourceFilter={sourceFilter}
+        onSourceFilterChange={setSourceFilter}
+        sources={sources}
+        sortBy={sortBy}
+        onSortByChange={setSortBy}
+        groupBy={groupBy}
+        onGroupByChange={setGroupBy}
         rows={filteredApps}
         focusId={focusId}
         onUpdated={(updated) =>
