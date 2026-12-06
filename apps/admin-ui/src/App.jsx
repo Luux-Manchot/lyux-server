@@ -796,7 +796,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main id="main" className={`p-3 ${activePage === 'users' ? 'users-page-main' : ''} ${activePage === 'apps' ? 'logiciels-page-main' : ''} ${activePage === 'roles' ? 'identite-page-main' : ''} ${activePage === 'fleet' && !route.child ? 'fleet-page-main' : ''}`}>
+      <main id="main" className={`p-3 ${activePage === 'users' ? 'users-page-main' : ''} ${activePage === 'apps' ? 'logiciels-page-main' : ''} ${activePage === 'roles' ? 'identite-page-main' : ''} ${activePage === 'fleet' && !route.room ? 'fleet-page-main' : ''}`}>
         <div id="pjax-container">
           <section className="content">
             {!canAccessActivePage ? (
