@@ -86,7 +86,7 @@ export default function Pilotage({ notify, navigate }) {
   return (
     <>
       <PageActions>
-        <Button icon="package" onClick={() => navigate('paquets')}>
+        <Button icon="package" onClick={() => navigate('releases')}>
           Versions OS & Dépôt
         </Button>
         <Button variant="primary" icon="refresh" onClick={handleCheckUpdates}>

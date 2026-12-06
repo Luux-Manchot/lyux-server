@@ -98,7 +98,7 @@ export default function Dashboard({ notify, navigate, buildings }) {
         <Button icon="refresh" onClick={handleCheckUpdates}>
           Vérifier les mises à jour
         </Button>
-        <Button variant="primary" icon="users" onClick={() => navigate('utilisateurs')}>
+        <Button variant="primary" icon="users" onClick={() => navigate('users')}>
           Gérer les comptes
         </Button>
       </PageActions>

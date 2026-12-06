@@ -29,30 +29,30 @@ const NAV_GROUPS = [
   {
     label: 'Parc & Postes',
     items: [
-      { id: 'parc', label: 'Bâtiments & salles', icon: 'building', perm: 'parc.view' },
+      { id: 'buildings', label: 'Bâtiments & salles', icon: 'building', perm: 'parc.view' },
 
     ],
   },
   {
     label: 'Logiciels & Système',
     items: [
-      { id: 'profils', label: 'Profils & Personnalisation', icon: 'sliders', perm: 'profiles.view' },
-      { id: 'logiciels', label: 'Logiciels', icon: 'cube', perm: 'apps.view' },
-      { id: 'paquets', label: 'Version', icon: 'package', perm: 'releases.view' },
+      { id: 'profiles', label: 'Profils & Personnalisation', icon: 'sliders', perm: 'profiles.view' },
+      { id: 'apps', label: 'Logiciels', icon: 'cube', perm: 'apps.view' },
+      { id: 'releases', label: 'Version', icon: 'package', perm: 'releases.view' },
     ],
   },
   {
     label: 'Utilisateurs & Droits',
     items: [
-      { id: 'utilisateurs', label: 'Utilisateurs', icon: 'users', perm: 'users.view' },
-      { id: 'identite', label: 'Rôles & Permissions', icon: 'shield', perm: 'roles.view' },
+      { id: 'users', label: 'Utilisateurs', icon: 'users', perm: 'users.view' },
+      { id: 'roles', label: 'Rôles & Permissions', icon: 'shield', perm: 'roles.view' },
     ],
   },
   {
     label: 'Administration',
     items: [
       { id: 'integrations', label: 'Services & Modules', icon: 'puzzle', perm: 'setup.manage' },
-      { id: 'reglages', label: 'Paramètres', icon: 'settings', perm: 'setup.manage' },
+      { id: 'settings', label: 'Paramètres', icon: 'settings', perm: 'setup.manage' },
     ],
   },
 ]
@@ -73,15 +73,14 @@ const normalize = (value) => value
 
 const PAGES = {
   dashboard: Dashboard,
-  parc: Parc,
-
-  paquets: Paquets,
-  utilisateurs: Utilisateurs,
-  logiciels: Logiciels,
-  profils: Profils,
-  identite: Identite,
+  buildings: Parc,
+  releases: Paquets,
+  users: Utilisateurs,
+  apps: Logiciels,
+  profiles: Profils,
+  roles: Identite,
   integrations: Integrations,
-  reglages: Reglages,
+  settings: Reglages,
 }
 
 export default function App() {
@@ -98,7 +97,7 @@ export default function App() {
   const [usersRoleFilterIntent, setUsersRoleFilterIntent] = useState(null)
   const [buildingModalOpen, setBuildingModalOpen] = useState(false)
   const [newBuildingName, setNewBuildingName] = useState('')
-  const [parcExpanded, setParcExpanded] = useState(() => readRoute().page === 'parc')
+  const [parcExpanded, setParcExpanded] = useState(() => readRoute().page === 'buildings')
   const [buildingsEditMode, setBuildingsEditMode] = useState(false)
   const [buildingOrder, setBuildingOrder] = useState([])
   const [theme, setTheme] = useState('light')
@@ -116,15 +115,15 @@ export default function App() {
   const dragSourceRef = useRef(null)
 
   const activePage = PAGES[route.page] ? route.page : 'dashboard'
-  const activeBuilding = route.page === 'parc' && route.child
+  const activeBuilding = route.page === 'buildings' && route.child
     ? buildings.find((building) => buildingSlug(building) === route.child) || null
     : null
   const activeRoom = activeBuilding && route.room
     ? rooms.find((room) => room.buildingId === activeBuilding.id && roomSlug(room) === route.room) || null
     : null
-  const pageLabel = route.page === 'parc' && route.room
+  const pageLabel = route.page === 'buildings' && route.room
     ? (activeRoom ? `Salle ${activeRoom.id}` : 'Salle introuvable')
-    : (route.page === 'parc' && route.child
+    : (route.page === 'buildings' && route.child
       ? (activeBuilding ? activeBuilding.name : 'Bâtiment introuvable')
       : PAGE_LABELS[activePage])
 
@@ -142,11 +141,11 @@ export default function App() {
       const items = group.items
         .filter((item) => hasPerm(item.perm))
         .map((item) => {
-          if (item.id !== 'parc') return item
+          if (item.id !== 'buildings') return item
           return {
             ...item,
             children: [
-              { id: 'parc', label: 'Vue d’ensemble', path: routePath('parc') },
+              { id: 'buildings', label: 'Vue d’ensemble', path: routePath('buildings') },
               ...buildings.map((building) => ({
                 id: buildingSlug(building),
                 label: building.name,
@@ -196,8 +195,8 @@ export default function App() {
   // la page Logiciels, qui a repris le catalogue de l'ancienne page.
   useEffect(() => {
     if (route.page !== 'pedagogie') return
-    window.history.replaceState({ page: 'logiciels', child: null, room: null }, '', routePath('logiciels'))
-    setRoute({ page: 'logiciels', child: null, room: null })
+    window.history.replaceState({ page: 'apps', child: null, room: null }, '', routePath('apps'))
+    setRoute({ page: 'apps', child: null, room: null })
   }, [route.page])
 
   useEffect(() => {
@@ -206,7 +205,7 @@ export default function App() {
 
   // Une sous-page bâtiment ouvre toujours le groupe dans la sidebar.
   useEffect(() => {
-    if (route.page === 'parc') setParcExpanded(true)
+    if (route.page === 'buildings') setParcExpanded(true)
   }, [route.page])
 
   useEffect(() => {
@@ -257,8 +256,8 @@ export default function App() {
   const navigateBuilding = useCallback((building) => {
     if (!building) return
     const slug = buildingSlug(building)
-    pushRoute('parc', slug)
-    setRoute({ page: 'parc', child: slug, room: null })
+    pushRoute('buildings', slug)
+    setRoute({ page: 'buildings', child: slug, room: null })
     setParcExpanded(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
@@ -267,8 +266,8 @@ export default function App() {
     if (!building || !room) return
     const child = buildingSlug(building)
     const slug = roomSlug(room)
-    pushRoute('parc', child, slug)
-    setRoute({ page: 'parc', child, room: slug })
+    pushRoute('buildings', child, slug)
+    setRoute({ page: 'buildings', child, room: slug })
     setParcExpanded(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
@@ -485,14 +484,14 @@ export default function App() {
   const breadcrumb = (
     <nav aria-label="breadcrumb" className="breadcrumb-nav">
       <ol className="breadcrumb">
-        <li className={`breadcrumb-item ${route.page === 'parc' && route.child ? '' : 'active'}`}>
-          {route.page === 'parc' && route.child ? (
-            <a href={routePath('parc')} onClick={(event) => { event.preventDefault(); navigate('parc') }}>
-              {PAGE_LABELS.parc}
+        <li className={`breadcrumb-item ${route.page === 'buildings' && route.child ? '' : 'active'}`}>
+          {route.page === 'buildings' && route.child ? (
+            <a href={routePath('buildings')} onClick={(event) => { event.preventDefault(); navigate('buildings') }}>
+              {PAGE_LABELS.buildings}
             </a>
           ) : pageLabel}
         </li>
-        {route.page === 'parc' && route.child && (
+        {route.page === 'buildings' && route.child && (
           <li className={`breadcrumb-item ${route.room ? '' : 'active'}`}>
             {route.room && activeBuilding ? (
               <a
@@ -504,7 +503,7 @@ export default function App() {
             ) : pageLabel}
           </li>
         )}
-        {route.page === 'parc' && route.room && <li className="breadcrumb-item active">{pageLabel}</li>}
+        {route.page === 'buildings' && route.room && <li className="breadcrumb-item active">{pageLabel}</li>}
       </ol>
     </nav>
   )
@@ -627,7 +626,7 @@ export default function App() {
                   <button
                     type="button"
                     className="notifications-footer"
-                     onClick={() => { navigate('paquets'); setNotificationsOpen(false) }}
+                     onClick={() => { navigate('releases'); setNotificationsOpen(false) }}
                   >
                     Voir le journal d'activité
                   </button>
@@ -699,8 +698,8 @@ export default function App() {
                                     )
                                   })
                                 : item.children.map((child) => {
-                                    const childActive = child.id === 'parc'
-                                      ? activePage === 'parc' && !activeBuilding
+                                    const childActive = child.id === 'buildings'
+                                      ? activePage === 'buildings' && !activeBuilding
                                       : Boolean(activeBuilding) && buildingSlug(activeBuilding) === child.id
                                     return (
                                       <li className={`menu-child ${childActive ? 'active' : ''}`} key={child.id}>
@@ -709,15 +708,15 @@ export default function App() {
                                           aria-current={childActive ? 'page' : undefined}
                                           onClick={(event) => {
                                             event.preventDefault()
-                                            if (child.id === 'parc') {
-                                              navigate('parc')
+                                            if (child.id === 'buildings') {
+                                              navigate('buildings')
                                             } else {
                                               const building = buildings.find((entry) => buildingSlug(entry) === child.id)
                                               if (building) navigateBuilding(building)
                                             }
                                           }}
                                         >
-                                          <Icon name={child.id === 'parc' ? 'monitor' : 'building'} size={11} />
+                                          <Icon name={child.id === 'buildings' ? 'monitor' : 'building'} size={11} />
                                           <span>{child.label}</span>
                                         </a>
                                       </li>
@@ -732,7 +731,7 @@ export default function App() {
                               ) : (
                                 <>
                                   <li className="menu-child menu-child-action">
-                                    <button type="button" onClick={() => { navigate('parc'); openBuildingModal() }}>
+                                    <button type="button" onClick={() => { navigate('buildings'); openBuildingModal() }}>
                                       <Icon name="plus" size={11} /> Ajouter un bâtiment
                                     </button>
                                   </li>
@@ -797,7 +796,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main id="main" className={`p-3 ${activePage === 'utilisateurs' ? 'users-page-main' : ''} ${activePage === 'logiciels' ? 'logiciels-page-main' : ''} ${activePage === 'identite' ? 'identite-page-main' : ''}`}>
+      <main id="main" className={`p-3 ${activePage === 'users' ? 'users-page-main' : ''} ${activePage === 'apps' ? 'logiciels-page-main' : ''} ${activePage === 'roles' ? 'identite-page-main' : ''}`}>
         <div id="pjax-container">
           <section className="content">
             {!canAccessActivePage ? (
@@ -808,7 +807,7 @@ export default function App() {
                   Retour au tableau de bord
                 </button>
               </div>
-            ) : route.page === 'parc' && route.room ? (
+            ) : route.page === 'buildings' && route.room ? (
               <ParcSalle
                 building={activeBuilding}
                 room={activeRoom}
@@ -820,7 +819,7 @@ export default function App() {
                 currentUser={user}
                 permissions={userPerms || {}}
               />
-            ) : (route.page === 'parc' && route.child ? (
+            ) : (route.page === 'buildings' && route.child ? (
               <ParcBatiment
                 building={activeBuilding}
                 buildingSlug={route.child}
@@ -844,7 +843,7 @@ export default function App() {
                 onConsumeRoleFilter={() => setUsersRoleFilterIntent(null)}
                 onFilterUsersByRole={(roleId) => {
                   setUsersRoleFilterIntent(roleId)
-                  navigate('utilisateurs')
+                  navigate('users')
                 }}
                 onSetupSaved={(nextSetup) => {
                   setSetupStatus(nextSetup)

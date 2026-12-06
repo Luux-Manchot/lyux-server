@@ -9,8 +9,21 @@ export function routePath(page) {
   return `${BASE}/${page}/`
 }
 
+const LEGACY_PAGE_ALIASES = {
+  parc: 'buildings',
+  profils: 'profiles',
+  logiciels: 'apps',
+  pedagogie: 'apps',
+  paquets: 'releases',
+  utilisateurs: 'users',
+  identite: 'roles',
+  reglages: 'settings',
+  classes: 'users',
+  setup: 'settings',
+}
+
 export function buildingPath(building) {
-  return `${BASE}/parc/${buildingSlug(building)}/`
+  return `${BASE}/buildings/${buildingSlug(building)}/`
 }
 
 export function roomSlug(room) {
@@ -22,14 +35,15 @@ export function roomSlug(room) {
 }
 
 export function roomPath(building, room) {
-  return `${BASE}/parc/${buildingSlug(building)}/${roomSlug(room)}/`
+  return `${BASE}/buildings/${buildingSlug(building)}/${roomSlug(room)}/`
 }
 
 export function readRoute() {
   const baseSegments = BASE.split('/').filter(Boolean).length
   const segments = window.location.pathname.split('/').filter(Boolean)
+  const rawPage = segments[baseSegments] || 'dashboard'
   return {
-    page: segments[baseSegments] || 'dashboard',
+    page: LEGACY_PAGE_ALIASES[rawPage] || rawPage,
     child: segments[baseSegments + 1] || null,
     room: segments[baseSegments + 2] || null,
   }

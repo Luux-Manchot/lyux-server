@@ -3,9 +3,9 @@ import { Card } from '../../../components.jsx'
 import { Icon } from '../../../icons.jsx'
 
 const ACTIONS = [
-  { label: 'Bâtiments & salles', icon: 'building', page: 'parc' },
-  { label: 'Logiciels', icon: 'layers', page: 'logiciels' },
-  { label: 'Comptes & Classes', icon: 'users', page: 'utilisateurs' },
+  { label: 'Bâtiments & salles', icon: 'building', page: 'buildings' },
+  { label: 'Logiciels', icon: 'layers', page: 'apps' },
+  { label: 'Utilisateurs', icon: 'users', page: 'users' },
 ]
 
 export default function QuickActions({ navigate }) {
