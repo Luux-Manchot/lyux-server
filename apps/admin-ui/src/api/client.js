@@ -113,6 +113,13 @@ export const api = {
 
   getRooms: (buildingId) =>
     apiRequest(buildingId ? `/api/v1/rooms?building_id=${encodeURIComponent(buildingId)}` : '/api/v1/rooms'),
+  getRoomsLayout: (buildingId) =>
+    apiRequest(buildingId ? `/api/v1/rooms/layout?building_id=${encodeURIComponent(buildingId)}` : '/api/v1/rooms/layout'),
+  saveRoomsLayout: (buildingId, layout) =>
+    apiRequest('/api/v1/rooms/layout', {
+      method: 'PUT',
+      body: JSON.stringify({ building_id: buildingId, layout }),
+    }),
   createRoom: (payload) =>
     apiRequest('/api/v1/rooms', {
       method: 'POST',

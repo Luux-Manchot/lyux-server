@@ -262,6 +262,7 @@ class CreateRoomRequest(BaseModel):
     id: Optional[str] = None
     name: str
     building_id: str
+    description: Optional[str] = ""
     profile: Optional[str] = "standard"
     capacity: Optional[int] = 24
     teacher: Optional[str] = ""
@@ -1062,7 +1063,20 @@ def delete_building(building_id: str):
 # --- GESTION DES SALLES ---
 @app.get("/api/v1/rooms")
 def list_rooms(building_id: Optional[str] = None):
-    rooms = list(ROOM_CATALOG.values())
+    state = _load_admin_state()
+    meta = state.get("rooms_meta", {}) if isinstance(state, dict) else {}
+    rooms = []
+    for r in ROOM_CATALOG.values():
+        item = dict(r)
+        override = meta.get(r["id"]) if isinstance(meta, dict) else None
+        if isinstance(override, dict):
+            if override.get("name"):
+                item["name"] = override["name"]
+            if "description" in override:
+                item["description"] = override["description"]
+        else:
+            item.setdefault("description", "")
+        rooms.append(item)
     if building_id:
         rooms = [r for r in rooms if r.get("building_id") == building_id]
     return rooms
@@ -1085,14 +1099,21 @@ def create_or_update_room(req: CreateRoomRequest):
         "name": req.building_id,
         "description": ""
     })
+    clean_name = req.name.strip()
+    clean_desc = (req.description or "").strip()
     ROOM_CATALOG[r_id] = {
         "id": r_id,
-        "name": req.name.strip(),
+        "name": clean_name,
         "building_id": req.building_id,
+        "description": clean_desc,
         "profile": req.profile or "standard",
         "capacity": req.capacity or 24,
         "teacher": req.teacher or ""
     }
+    state = _load_admin_state()
+    meta = state.setdefault("rooms_meta", {})
+    meta[r_id] = {"name": clean_name, "description": clean_desc}
+    _save_admin_state(state)
     return {"success": True, "room": ROOM_CATALOG[r_id]}
 
 @app.delete("/api/v1/rooms/{room_id}")
@@ -2727,6 +2748,36 @@ def save_buildings_layout(req: Dict[str, Any]):
     state["buildings_layout"] = layout if isinstance(layout, dict) else {}
     _save_admin_state(state)
     return {"success": True, "layout": state["buildings_layout"]}
+
+
+@app.get("/api/v1/rooms/layout")
+def get_rooms_layout(building_id: Optional[str] = None):
+    """Retourne le plan 2D des salles (par bâtiment si précisé)."""
+    state = _load_admin_state()
+    all_layouts = state.get("rooms_layout", {})
+    if not isinstance(all_layouts, dict):
+        all_layouts = {}
+    if building_id:
+        return {"layout": all_layouts.get(building_id, {})}
+    return {"layout": all_layouts}
+
+
+@app.put("/api/v1/rooms/layout")
+def save_rooms_layout(req: Dict[str, Any]):
+    """Persiste le plan 2D des salles d'un bâtiment."""
+    state = _load_admin_state()
+    all_layouts = state.setdefault("rooms_layout", {})
+    if not isinstance(all_layouts, dict):
+        all_layouts = {}
+        state["rooms_layout"] = all_layouts
+    building_id = req.get("building_id") if isinstance(req, dict) else None
+    layout = req.get("layout") if isinstance(req, dict) and isinstance(req.get("layout"), dict) else {}
+    if building_id:
+        all_layouts[building_id] = layout
+    else:
+        state["rooms_layout"] = layout
+    _save_admin_state(state)
+    return {"success": True, "layout": all_layouts.get(building_id, {}) if building_id else state["rooms_layout"]}
 
 
 # Inventaire complet des machines avec détection en temps réel (ping + versions + sessions)
