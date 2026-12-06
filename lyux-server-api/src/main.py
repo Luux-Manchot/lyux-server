@@ -2726,6 +2726,23 @@ def get_buildings_order():
     return {"order": state.get("buildings_order", [])}
 
 
+@app.get("/api/v1/buildings/layout")
+def get_buildings_layout():
+    """Retourne le plan 2D (x, y, w, h, color) des bâtiments."""
+    state = _load_admin_state()
+    return {"layout": state.get("buildings_layout", {})}
+
+
+@app.put("/api/v1/buildings/layout")
+def save_buildings_layout(req: Dict[str, Any]):
+    """Persiste le plan 2D des bâtiments."""
+    state = _load_admin_state()
+    layout = req.get("layout") if isinstance(req, dict) and isinstance(req.get("layout"), dict) else req
+    state["buildings_layout"] = layout if isinstance(layout, dict) else {}
+    _save_admin_state(state)
+    return {"success": True, "layout": state["buildings_layout"]}
+
+
 # Inventaire complet des machines avec détection en temps réel (ping + versions + sessions)
 INVENTORY_FLEET = [] if is_fresh_install() else [
     {"id": "1", "hostname": "LyuX-C14-PC01", "ip": "192.168.10.13", "mac": "08:00:27:f0:45:15", "building": "C", "room": "C14", "version": "1.0.0", "build": "20261122", "auto_update": True},

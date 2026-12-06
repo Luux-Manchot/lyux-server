@@ -446,7 +446,8 @@ body.side-menu-open main#main {
 /* La page Utilisateurs / Logiciels / Rôles & Permissions occupe la hauteur de la fenêtre. */
 main#main.users-page-main,
 main#main.logiciels-page-main,
-main#main.identite-page-main {
+main#main.identite-page-main,
+main#main.fleet-page-main {
   height: calc(100vh - 60px);
   min-height: 0;
   overflow: hidden;
@@ -456,13 +457,16 @@ main#main.users-page-main section.content,
 main#main.logiciels-page-main #pjax-container,
 main#main.logiciels-page-main section.content,
 main#main.identite-page-main #pjax-container,
-main#main.identite-page-main section.content {
+main#main.identite-page-main section.content,
+main#main.fleet-page-main #pjax-container,
+main#main.fleet-page-main section.content {
   height: 100%;
   min-height: 0;
 }
 main#main.users-page-main .users-split,
 main#main.logiciels-page-main .software-split,
-main#main.identite-page-main .identite-split {
+main#main.identite-page-main .identite-split,
+main#main.fleet-page-main .fleet-split {
   height: 100%;
 }
 #pjax-container { max-width: 1500px; margin: 0 auto; }

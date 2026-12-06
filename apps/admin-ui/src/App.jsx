@@ -29,7 +29,7 @@ const NAV_GROUPS = [
   {
     label: 'Parc & Postes',
     items: [
-      { id: 'buildings', label: 'Bâtiments & salles', icon: 'building', perm: 'parc.view' },
+      { id: 'fleet', label: 'Gestion du parc', icon: 'building', perm: 'parc.view' },
 
     ],
   },
@@ -73,7 +73,7 @@ const normalize = (value) => value
 
 const PAGES = {
   dashboard: Dashboard,
-  buildings: Parc,
+  fleet: Parc,
   releases: Paquets,
   users: Utilisateurs,
   apps: Logiciels,
@@ -97,7 +97,7 @@ export default function App() {
   const [usersRoleFilterIntent, setUsersRoleFilterIntent] = useState(null)
   const [buildingModalOpen, setBuildingModalOpen] = useState(false)
   const [newBuildingName, setNewBuildingName] = useState('')
-  const [parcExpanded, setParcExpanded] = useState(() => readRoute().page === 'buildings')
+  const [parcExpanded, setParcExpanded] = useState(() => readRoute().page === 'fleet')
   const [buildingsEditMode, setBuildingsEditMode] = useState(false)
   const [buildingOrder, setBuildingOrder] = useState([])
   const [theme, setTheme] = useState('light')
@@ -115,15 +115,15 @@ export default function App() {
   const dragSourceRef = useRef(null)
 
   const activePage = PAGES[route.page] ? route.page : 'dashboard'
-  const activeBuilding = route.page === 'buildings' && route.child
+  const activeBuilding = route.page === 'fleet' && route.child
     ? buildings.find((building) => buildingSlug(building) === route.child) || null
     : null
   const activeRoom = activeBuilding && route.room
     ? rooms.find((room) => room.buildingId === activeBuilding.id && roomSlug(room) === route.room) || null
     : null
-  const pageLabel = route.page === 'buildings' && route.room
+  const pageLabel = route.page === 'fleet' && route.room
     ? (activeRoom ? `Salle ${activeRoom.id}` : 'Salle introuvable')
-    : (route.page === 'buildings' && route.child
+    : (route.page === 'fleet' && route.child
       ? (activeBuilding ? activeBuilding.name : 'Bâtiment introuvable')
       : PAGE_LABELS[activePage])
 
@@ -141,11 +141,11 @@ export default function App() {
       const items = group.items
         .filter((item) => hasPerm(item.perm))
         .map((item) => {
-          if (item.id !== 'buildings') return item
+          if (item.id !== 'fleet') return item
           return {
             ...item,
             children: [
-              { id: 'buildings', label: 'Vue d’ensemble', path: routePath('buildings') },
+              { id: 'fleet', label: 'Vue d’ensemble', path: routePath('fleet') },
               ...buildings.map((building) => ({
                 id: buildingSlug(building),
                 label: building.name,
@@ -205,7 +205,7 @@ export default function App() {
 
   // Une sous-page bâtiment ouvre toujours le groupe dans la sidebar.
   useEffect(() => {
-    if (route.page === 'buildings') setParcExpanded(true)
+    if (route.page === 'fleet') setParcExpanded(true)
   }, [route.page])
 
   useEffect(() => {
@@ -256,8 +256,8 @@ export default function App() {
   const navigateBuilding = useCallback((building) => {
     if (!building) return
     const slug = buildingSlug(building)
-    pushRoute('buildings', slug)
-    setRoute({ page: 'buildings', child: slug, room: null })
+    pushRoute('fleet', slug)
+    setRoute({ page: 'fleet', child: slug, room: null })
     setParcExpanded(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
@@ -266,8 +266,8 @@ export default function App() {
     if (!building || !room) return
     const child = buildingSlug(building)
     const slug = roomSlug(room)
-    pushRoute('buildings', child, slug)
-    setRoute({ page: 'buildings', child, room: slug })
+    pushRoute('fleet', child, slug)
+    setRoute({ page: 'fleet', child, room: slug })
     setParcExpanded(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
@@ -484,14 +484,14 @@ export default function App() {
   const breadcrumb = (
     <nav aria-label="breadcrumb" className="breadcrumb-nav">
       <ol className="breadcrumb">
-        <li className={`breadcrumb-item ${route.page === 'buildings' && route.child ? '' : 'active'}`}>
-          {route.page === 'buildings' && route.child ? (
-            <a href={routePath('buildings')} onClick={(event) => { event.preventDefault(); navigate('buildings') }}>
-              {PAGE_LABELS.buildings}
+        <li className={`breadcrumb-item ${route.page === 'fleet' && route.child ? '' : 'active'}`}>
+          {route.page === 'fleet' && route.child ? (
+            <a href={routePath('fleet')} onClick={(event) => { event.preventDefault(); navigate('fleet') }}>
+              {PAGE_LABELS.fleet}
             </a>
           ) : pageLabel}
         </li>
-        {route.page === 'buildings' && route.child && (
+        {route.page === 'fleet' && route.child && (
           <li className={`breadcrumb-item ${route.room ? '' : 'active'}`}>
             {route.room && activeBuilding ? (
               <a
@@ -503,7 +503,7 @@ export default function App() {
             ) : pageLabel}
           </li>
         )}
-        {route.page === 'buildings' && route.room && <li className="breadcrumb-item active">{pageLabel}</li>}
+        {route.page === 'fleet' && route.room && <li className="breadcrumb-item active">{pageLabel}</li>}
       </ol>
     </nav>
   )
@@ -698,8 +698,8 @@ export default function App() {
                                     )
                                   })
                                 : item.children.map((child) => {
-                                    const childActive = child.id === 'buildings'
-                                      ? activePage === 'buildings' && !activeBuilding
+                                    const childActive = child.id === 'fleet'
+                                      ? activePage === 'fleet' && !activeBuilding
                                       : Boolean(activeBuilding) && buildingSlug(activeBuilding) === child.id
                                     return (
                                       <li className={`menu-child ${childActive ? 'active' : ''}`} key={child.id}>
@@ -708,15 +708,15 @@ export default function App() {
                                           aria-current={childActive ? 'page' : undefined}
                                           onClick={(event) => {
                                             event.preventDefault()
-                                            if (child.id === 'buildings') {
-                                              navigate('buildings')
+                                            if (child.id === 'fleet') {
+                                              navigate('fleet')
                                             } else {
                                               const building = buildings.find((entry) => buildingSlug(entry) === child.id)
                                               if (building) navigateBuilding(building)
                                             }
                                           }}
                                         >
-                                          <Icon name={child.id === 'buildings' ? 'monitor' : 'building'} size={11} />
+                                          <Icon name={child.id === 'fleet' ? 'monitor' : 'building'} size={11} />
                                           <span>{child.label}</span>
                                         </a>
                                       </li>
@@ -731,7 +731,7 @@ export default function App() {
                               ) : (
                                 <>
                                   <li className="menu-child menu-child-action">
-                                    <button type="button" onClick={() => { navigate('buildings'); openBuildingModal() }}>
+                                    <button type="button" onClick={() => { navigate('fleet'); openBuildingModal() }}>
                                       <Icon name="plus" size={11} /> Ajouter un bâtiment
                                     </button>
                                   </li>
@@ -796,7 +796,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main id="main" className={`p-3 ${activePage === 'users' ? 'users-page-main' : ''} ${activePage === 'apps' ? 'logiciels-page-main' : ''} ${activePage === 'roles' ? 'identite-page-main' : ''}`}>
+      <main id="main" className={`p-3 ${activePage === 'users' ? 'users-page-main' : ''} ${activePage === 'apps' ? 'logiciels-page-main' : ''} ${activePage === 'roles' ? 'identite-page-main' : ''} ${activePage === 'fleet' && !route.child ? 'fleet-page-main' : ''}`}>
         <div id="pjax-container">
           <section className="content">
             {!canAccessActivePage ? (
@@ -807,7 +807,7 @@ export default function App() {
                   Retour au tableau de bord
                 </button>
               </div>
-            ) : route.page === 'buildings' && route.room ? (
+            ) : route.page === 'fleet' && route.room ? (
               <ParcSalle
                 building={activeBuilding}
                 room={activeRoom}
@@ -819,7 +819,7 @@ export default function App() {
                 currentUser={user}
                 permissions={userPerms || {}}
               />
-            ) : (route.page === 'buildings' && route.child ? (
+            ) : (route.page === 'fleet' && route.child ? (
               <ParcBatiment
                 building={activeBuilding}
                 buildingSlug={route.child}

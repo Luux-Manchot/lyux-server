@@ -104,6 +104,12 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  getBuildingsLayout: () => apiRequest('/api/v1/buildings/layout'),
+  saveBuildingsLayout: (layout) =>
+    apiRequest('/api/v1/buildings/layout', {
+      method: 'PUT',
+      body: JSON.stringify({ layout }),
+    }),
 
   getRooms: (buildingId) =>
     apiRequest(buildingId ? `/api/v1/rooms?building_id=${encodeURIComponent(buildingId)}` : '/api/v1/rooms'),

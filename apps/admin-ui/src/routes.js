@@ -10,7 +10,8 @@ export function routePath(page) {
 }
 
 const LEGACY_PAGE_ALIASES = {
-  parc: 'buildings',
+  parc: 'fleet',
+  buildings: 'fleet',
   profils: 'profiles',
   logiciels: 'apps',
   pedagogie: 'apps',
@@ -23,7 +24,7 @@ const LEGACY_PAGE_ALIASES = {
 }
 
 export function buildingPath(building) {
-  return `${BASE}/buildings/${buildingSlug(building)}/`
+  return `${BASE}/fleet/${buildingSlug(building)}/`
 }
 
 export function roomSlug(room) {
@@ -35,7 +36,7 @@ export function roomSlug(room) {
 }
 
 export function roomPath(building, room) {
-  return `${BASE}/buildings/${buildingSlug(building)}/${roomSlug(room)}/`
+  return `${BASE}/fleet/${buildingSlug(building)}/${roomSlug(room)}/`
 }
 
 export function readRoute() {

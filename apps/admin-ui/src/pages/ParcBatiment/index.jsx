@@ -39,7 +39,7 @@ export default function ParcBatiment({ building, navigate, onCreateBuilding, onO
     return (
       <Card title="Bâtiment introuvable">
         <p>Ce bâtiment n’existe pas ou a été supprimé.</p>
-        <Button variant="primary" icon="arrowLeft" onClick={() => navigate('buildings')}>Retour à la liste des bâtiments</Button>
+        <Button variant="primary" icon="arrowLeft" onClick={() => navigate('fleet')}>Retour au parc</Button>
       </Card>
     )
   }
@@ -47,7 +47,7 @@ export default function ParcBatiment({ building, navigate, onCreateBuilding, onO
   return (
     <>
       <PageActions>
-        <Button icon="arrowLeft" onClick={() => navigate('buildings')}>Tous les bâtiments</Button>
+        <Button icon="arrowLeft" onClick={() => navigate('fleet')}>Tous les bâtiments</Button>
         <Button variant="primary" icon="plus" onClick={onCreateBuilding}>Nouveau bâtiment</Button>
       </PageActions>
 

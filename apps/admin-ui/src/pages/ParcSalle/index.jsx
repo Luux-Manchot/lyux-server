@@ -35,7 +35,7 @@ export default function ParcSalle({
     return (
       <Card title="Bâtiment introuvable">
         <p>Ce bâtiment n’existe pas dans le parc.</p>
-        <Button variant="primary" icon="arrowLeft" onClick={() => navigate('buildings')}>Retour à la liste des bâtiments</Button>
+        <Button variant="primary" icon="arrowLeft" onClick={() => navigate('fleet')}>Retour au parc</Button>
       </Card>
     )
   }

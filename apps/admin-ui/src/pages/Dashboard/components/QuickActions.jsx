@@ -3,7 +3,7 @@ import { Card } from '../../../components.jsx'
 import { Icon } from '../../../icons.jsx'
 
 const ACTIONS = [
-  { label: 'Bâtiments & salles', icon: 'building', page: 'buildings' },
+  { label: 'Gestion du parc', icon: 'building', page: 'fleet' },
   { label: 'Logiciels', icon: 'layers', page: 'apps' },
   { label: 'Utilisateurs', icon: 'users', page: 'users' },
 ]
