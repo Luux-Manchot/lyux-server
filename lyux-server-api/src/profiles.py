@@ -28,6 +28,11 @@ APPROVED_THEMES: List[Dict[str, str]] = [
     {"id": "lyux-ocean", "name": "LyuX Océan (Défaut)"},
     {"id": "lyux-dark", "name": "LyuX Sombre"},
     {"id": "lyux-light", "name": "LyuX Clair"},
+    {"id": "com.github.vinceliuice.Orchis", "name": "Orchis KDE (Clair)"},
+    {"id": "com.github.vinceliuice.Orchis-dark", "name": "Orchis KDE (Sombre)"},
+    {"id": "com.github.vinceliuice.WhiteSur", "name": "WhiteSur (Style macOS Clair)"},
+    {"id": "com.github.vinceliuice.WhiteSur-dark", "name": "WhiteSur (Style macOS Sombre)"},
+    {"id": "org.kde.breeze.desktop", "name": "KDE Breeze"},
 ]
 
 APPROVED_THEME_IDS = {t["id"] for t in APPROVED_THEMES}
@@ -261,3 +266,156 @@ def resolve_effective_profile(
         "desktop_theme": desktop_theme,
         "location_independent": True,
     }
+
+
+DEFAULT_LOGIN_THEMES: List[Dict[str, str]] = [
+    {"id": "lyux-sddm", "name": "LyuX SDDM (Défaut)"},
+    {"id": "breeze", "name": "KDE Breeze"},
+    {"id": "elarun", "name": "Elarun"},
+]
+
+DEFAULT_THEMES_CATALOG: List[Dict[str, Any]] = [
+    {"id": "lyux-ocean", "name": "LyuX Océan (Défaut)", "kind": "desktop", "source": "Intégré", "swatch": "#0284c7", "allowed_for_users": True, "builtin": True},
+    {"id": "lyux-dark", "name": "LyuX Sombre", "kind": "desktop", "source": "Intégré", "swatch": "#0f172a", "allowed_for_users": True, "builtin": True},
+    {"id": "lyux-light", "name": "LyuX Clair", "kind": "desktop", "source": "Intégré", "swatch": "#e2e8f0", "allowed_for_users": True, "builtin": True},
+    {"id": "com.github.vinceliuice.Orchis", "name": "Orchis KDE (Clair)", "kind": "desktop", "source": "Intégré ISO", "swatch": "#3b82f6", "allowed_for_users": True, "builtin": True},
+    {"id": "com.github.vinceliuice.Orchis-dark", "name": "Orchis KDE (Sombre)", "kind": "desktop", "source": "Intégré ISO", "swatch": "#1e293b", "allowed_for_users": True, "builtin": True},
+    {"id": "com.github.vinceliuice.WhiteSur", "name": "WhiteSur (Style macOS Clair)", "kind": "desktop", "source": "Intégré ISO", "swatch": "#f8fafc", "allowed_for_users": True, "builtin": True},
+    {"id": "com.github.vinceliuice.WhiteSur-dark", "name": "WhiteSur (Style macOS Sombre)", "kind": "desktop", "source": "Intégré ISO", "swatch": "#111827", "allowed_for_users": True, "builtin": True},
+    {"id": "org.kde.breeze.desktop", "name": "KDE Breeze", "kind": "desktop", "source": "Intégré", "swatch": "#1d99f3", "allowed_for_users": True, "builtin": True},
+    {"id": "lyux-sddm", "name": "LyuX SDDM (Défaut)", "kind": "login", "source": "Intégré", "swatch": "#0369a1", "allowed_for_users": True, "builtin": True},
+    {"id": "breeze", "name": "KDE Breeze (SDDM)", "kind": "login", "source": "Intégré", "swatch": "#1d99f3", "allowed_for_users": True, "builtin": True},
+    {"id": "elarun", "name": "Elarun (SDDM)", "kind": "login", "source": "Intégré", "swatch": "#334155", "allowed_for_users": True, "builtin": True},
+]
+
+
+def ensure_themes_catalog(state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Garantit la présence du catalogue de thèmes (bureau + connexion) dans l'état."""
+    raw = state.get("themes_catalog")
+    if not isinstance(raw, list) or not raw:
+        state["themes_catalog"] = [dict(t) for t in DEFAULT_THEMES_CATALOG]
+        return state["themes_catalog"]
+    existing_ids = {t.get("id") for t in raw if isinstance(t, dict) and t.get("id")}
+    for base in DEFAULT_THEMES_CATALOG:
+        if base["id"] not in existing_ids:
+            raw.append(dict(base))
+    return raw
+
+DEFAULT_KIOSK_RESTRICTIONS: Dict[str, bool] = {
+    "lock_users_kcm": True,
+    "lock_network_kcm": True,
+    "lock_sddm_kcm": True,
+    "lock_updates_kcm": False,
+    "lock_wallpaper": True,
+    "lock_panels": True,
+    "disable_shell_access": False,
+}
+
+DEFAULT_KDE_ACCESS: Dict[str, Dict[str, bool]] = {
+    "kcm_lookandfeel": {"eleve": False, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_colors": {"eleve": False, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_wallpaper": {"eleve": False, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_panels": {"eleve": False, "enseignant": True, "viesco": False, "technicien": True},
+    "kcm_screenlocker": {"eleve": False, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_kwallet": {"eleve": True, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_networkmanagement": {"eleve": False, "enseignant": False, "viesco": False, "technicien": True},
+    "kcm_bluetooth": {"eleve": False, "enseignant": True, "viesco": False, "technicien": True},
+    "kcm_users": {"eleve": False, "enseignant": False, "viesco": False, "technicien": True},
+    "kcm_sddm": {"eleve": False, "enseignant": False, "viesco": False, "technicien": True},
+    "kcm_updates": {"eleve": False, "enseignant": False, "viesco": False, "technicien": True},
+    "kcm_powerdevil": {"eleve": False, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_clock": {"eleve": False, "enseignant": False, "viesco": False, "technicien": True},
+    "kcm_kscreen": {"eleve": True, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_pulseaudio": {"eleve": True, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_printer_manager": {"eleve": True, "enseignant": True, "viesco": True, "technicien": True},
+    "kcm_keyboard_mouse": {"eleve": True, "enseignant": True, "viesco": True, "technicien": True},
+    "action_shell_access": {"eleve": False, "enseignant": True, "viesco": False, "technicien": True},
+    "action_discover": {"eleve": False, "enseignant": False, "viesco": False, "technicien": True},
+}
+
+DEFAULT_WELCOME_SCRIPT = """#!/usr/bin/env python3
+# Script de bienvenue LyuX exécuté à l'ouverture de session
+import os, subprocess
+
+USER = os.environ.get("USER", "eleve")
+subprocess.Popen([
+    "kdialog",
+    "--title", "Bienvenue sur LyuX",
+    "--msgbox", f"Bonjour {USER} ! Bienvenue sur le poste du lycée.\\nEn cas de souci, contactez le support."
+])
+"""
+
+DEFAULT_DESKTOP_POLICY: Dict[str, Any] = {
+    "login_theme": "lyux-sddm",
+    "login_theme_policy": "locked",
+    "desktop_theme": "lyux-ocean",
+    "desktop_theme_policy": "locked",
+    "desktop_theme_mode": "forced",
+    "wallpaper": {
+        "preset": "lyux-ocean",
+        "url": "",
+        "locked": True,
+    },
+    "taskbar_position": "bottom",
+    "welcome_script": {
+        "enabled": True,
+        "name": "Script de bienvenue LyuX",
+        "code": DEFAULT_WELCOME_SCRIPT,
+    },
+    "lyux_apps": [
+        {"id": "welcome", "name": "Bienvenue LyuX", "enabled": True, "replaceable": True},
+        {"id": "support", "name": "Support technique", "enabled": True, "replaceable": True},
+    ],
+    "taskbar_apps": ["firefox-esr", "dolphin", "konsole"],
+    "desktop_icons": ["firefox-esr"],
+    "web_shortcuts": [{"name": "ENT", "url": "https://ent.lycee.fr"}],
+    "kiosk_restrictions": dict(DEFAULT_KIOSK_RESTRICTIONS),
+    "kde_access": {k: dict(v) for k, v in DEFAULT_KDE_ACCESS.items()},
+    "updated_at": None,
+}
+
+
+def ensure_desktop_policy(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Garantit la présence d'une politique visuelle/bureau complète dans l'état."""
+    raw = state.get("desktop_policy")
+    if not isinstance(raw, dict):
+        raw = {}
+    raw_kde_access = raw.get("kde_access") if isinstance(raw.get("kde_access"), dict) else {}
+    merged_kde_access = {
+        k: {**v, **(raw_kde_access.get(k) if isinstance(raw_kde_access.get(k), dict) else {})}
+        for k, v in DEFAULT_KDE_ACCESS.items()
+    }
+    raw_wp = raw.get("wallpaper") if isinstance(raw.get("wallpaper"), dict) else {}
+    raw_ws = raw.get("welcome_script") if isinstance(raw.get("welcome_script"), dict) else {}
+    theme_mode = "preset_list" if raw.get("desktop_theme_mode") == "preset_list" or raw.get("desktop_theme_policy") == "unlocked" else "forced"
+    taskbar_pos = raw.get("taskbar_position") if raw.get("taskbar_position") in ("bottom", "top", "left", "right") else "bottom"
+    merged = {
+        "login_theme": str(raw.get("login_theme") or DEFAULT_DESKTOP_POLICY["login_theme"]).strip(),
+        "login_theme_policy": "unlocked" if raw.get("login_theme_policy") == "unlocked" else "locked",
+        "desktop_theme": str(raw.get("desktop_theme") or DEFAULT_DESKTOP_POLICY["desktop_theme"]).strip(),
+        "desktop_theme_policy": "unlocked" if theme_mode == "preset_list" else "locked",
+        "desktop_theme_mode": theme_mode,
+        "wallpaper": {
+            "preset": str(raw_wp.get("preset") or "lyux-ocean").strip(),
+            "url": str(raw_wp.get("url") or "").strip(),
+            "locked": bool(raw_wp.get("locked", True)),
+        },
+        "taskbar_position": taskbar_pos,
+        "welcome_script": {
+            "enabled": bool(raw_ws.get("enabled", True)),
+            "name": str(raw_ws.get("name") or "Script de bienvenue LyuX").strip(),
+            "code": str(raw_ws.get("code") if raw_ws.get("code") is not None else DEFAULT_WELCOME_SCRIPT),
+        },
+        "lyux_apps": raw.get("lyux_apps") if isinstance(raw.get("lyux_apps"), list) else list(DEFAULT_DESKTOP_POLICY["lyux_apps"]),
+        "taskbar_apps": raw.get("taskbar_apps") if isinstance(raw.get("taskbar_apps"), list) else list(DEFAULT_DESKTOP_POLICY["taskbar_apps"]),
+        "desktop_icons": raw.get("desktop_icons") if isinstance(raw.get("desktop_icons"), list) else list(DEFAULT_DESKTOP_POLICY["desktop_icons"]),
+        "web_shortcuts": raw.get("web_shortcuts") if isinstance(raw.get("web_shortcuts"), list) else list(DEFAULT_DESKTOP_POLICY["web_shortcuts"]),
+        "kiosk_restrictions": {
+            **DEFAULT_KIOSK_RESTRICTIONS,
+            **(raw.get("kiosk_restrictions") if isinstance(raw.get("kiosk_restrictions"), dict) else {}),
+        },
+        "kde_access": merged_kde_access,
+        "updated_at": raw.get("updated_at"),
+    }
+    state["desktop_policy"] = merged
+    return merged

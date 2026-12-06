@@ -1546,6 +1546,10 @@ class DesktopPolicyPayload(BaseModel):
     login_theme_policy: Optional[str] = None
     desktop_theme: Optional[str] = None
     desktop_theme_policy: Optional[str] = None
+    desktop_theme_mode: Optional[str] = None
+    wallpaper: Optional[Dict[str, Any]] = None
+    taskbar_position: Optional[str] = None
+    welcome_script: Optional[Dict[str, Any]] = None
     lyux_apps: Optional[List[Dict[str, Any]]] = None
     taskbar_apps: Optional[List[str]] = None
     desktop_icons: Optional[List[str]] = None
@@ -1586,8 +1590,35 @@ def update_desktop_policy(req: DesktopPolicyPayload, authorization: Optional[str
         if not _THEME_ID_RE.match(dt):
             raise HTTPException(status_code=400, detail="Identifiant de thème bureau invalide.")
         policy["desktop_theme"] = dt
-    if req.desktop_theme_policy is not None:
-        policy["desktop_theme_policy"] = "unlocked" if req.desktop_theme_policy == "unlocked" else "locked"
+    if req.desktop_theme_mode is not None:
+        mode = "preset_list" if req.desktop_theme_mode == "preset_list" else "forced"
+        policy["desktop_theme_mode"] = mode
+        policy["desktop_theme_policy"] = "unlocked" if mode == "preset_list" else "locked"
+    elif req.desktop_theme_policy is not None:
+        unlocked = req.desktop_theme_policy == "unlocked"
+        policy["desktop_theme_policy"] = "unlocked" if unlocked else "locked"
+        policy["desktop_theme_mode"] = "preset_list" if unlocked else "forced"
+
+    if req.wallpaper is not None and isinstance(req.wallpaper, dict):
+        wp = dict(policy.get("wallpaper") or {})
+        wp["preset"] = str(req.wallpaper.get("preset") or wp.get("preset") or "lyux-ocean").strip()[:64]
+        wp["url"] = str(req.wallpaper.get("url") if req.wallpaper.get("url") is not None else wp.get("url", "")).strip()
+        wp["locked"] = bool(req.wallpaper.get("locked", wp.get("locked", True)))
+        policy["wallpaper"] = wp
+        kiosk = dict(policy.get("kiosk_restrictions") or DEFAULT_KIOSK_RESTRICTIONS)
+        kiosk["lock_wallpaper"] = wp["locked"]
+        policy["kiosk_restrictions"] = kiosk
+
+    if req.taskbar_position is not None and req.taskbar_position in ("bottom", "top", "left", "right"):
+        policy["taskbar_position"] = req.taskbar_position
+
+    if req.welcome_script is not None and isinstance(req.welcome_script, dict):
+        ws = dict(policy.get("welcome_script") or {})
+        ws["enabled"] = bool(req.welcome_script.get("enabled", ws.get("enabled", True)))
+        ws["name"] = str(req.welcome_script.get("name") or ws.get("name") or "Script de bienvenue LyuX").strip()[:80]
+        if req.welcome_script.get("code") is not None:
+            ws["code"] = str(req.welcome_script.get("code"))
+        policy["welcome_script"] = ws
 
     if req.lyux_apps is not None:
         cleaned_apps = []

@@ -13,7 +13,20 @@ import {
 } from '../../components.jsx'
 import { api } from '../../api/client.js'
 import ThemeStoreModal from './ThemeStoreModal.jsx'
+import DesktopPreview, { WALLPAPER_PRESETS } from './components/DesktopPreview.jsx'
 import './Profils.css'
+
+const DEFAULT_WELCOME_CODE = `#!/usr/bin/env python3
+# Script de bienvenue LyuX exécuté à l'ouverture de session
+import os, subprocess
+
+USER = os.environ.get("USER", "eleve")
+subprocess.Popen([
+    "kdialog",
+    "--title", "Bienvenue sur LyuX",
+    "--msgbox", f"Bonjour {USER} ! Bienvenue sur le poste du lycée.\\nEn cas de souci, contactez le support."
+])
+`
 
 const SCOPE_LABELS = {
   global: 'Global lycée',
@@ -152,6 +165,14 @@ export default function Profils({ notify, navigate, permissions = {} }) {
   const [loginThemePolicy, setLoginThemePolicy] = useState('locked')
   const [desktopTheme, setDesktopTheme] = useState('lyux-ocean')
   const [desktopThemePolicy, setDesktopThemePolicy] = useState('locked')
+  const [desktopThemeMode, setDesktopThemeMode] = useState('forced')
+  const [wallpaper, setWallpaper] = useState({ preset: 'lyux-ocean', url: '', locked: true })
+  const [taskbarPosition, setTaskbarPosition] = useState('bottom')
+  const [welcomeScript, setWelcomeScript] = useState({
+    enabled: true,
+    name: 'Script de bienvenue LyuX',
+    code: DEFAULT_WELCOME_CODE,
+  })
   const [availableLoginThemes, setAvailableLoginThemes] = useState([
     { id: 'lyux-sddm', name: 'LyuX SDDM (Défaut)' },
     { id: 'breeze', name: 'KDE Breeze' },
@@ -205,6 +226,26 @@ export default function Profils({ notify, navigate, permissions = {} }) {
           if (dp.login_theme_policy) setLoginThemePolicy(dp.login_theme_policy)
           if (dp.desktop_theme) setDesktopTheme(dp.desktop_theme)
           if (dp.desktop_theme_policy) setDesktopThemePolicy(dp.desktop_theme_policy)
+          if (dp.desktop_theme_mode) {
+            setDesktopThemeMode(dp.desktop_theme_mode)
+          } else if (dp.desktop_theme_policy) {
+            setDesktopThemeMode(dp.desktop_theme_policy === 'unlocked' ? 'preset_list' : 'forced')
+          }
+          if (dp.wallpaper && typeof dp.wallpaper === 'object') {
+            setWallpaper({
+              preset: dp.wallpaper.preset || 'lyux-ocean',
+              url: dp.wallpaper.url || '',
+              locked: dp.wallpaper.locked !== false,
+            })
+          }
+          if (dp.taskbar_position) setTaskbarPosition(dp.taskbar_position)
+          if (dp.welcome_script && typeof dp.welcome_script === 'object') {
+            setWelcomeScript({
+              enabled: dp.welcome_script.enabled !== false,
+              name: dp.welcome_script.name || 'Script de bienvenue LyuX',
+              code: dp.welcome_script.code ?? DEFAULT_WELCOME_CODE,
+            })
+          }
           if (Array.isArray(dp.lyux_apps)) setLyuxApps(dp.lyux_apps)
           if (Array.isArray(dp.taskbar_apps)) setTaskbarApps(dp.taskbar_apps)
           if (Array.isArray(dp.desktop_icons)) setDesktopIcons(dp.desktop_icons)
@@ -407,7 +448,11 @@ export default function Profils({ notify, navigate, permissions = {} }) {
         login_theme: loginTheme,
         login_theme_policy: loginThemePolicy,
         desktop_theme: desktopTheme,
-        desktop_theme_policy: desktopThemePolicy,
+        desktop_theme_policy: desktopThemeMode === 'preset_list' ? 'unlocked' : 'locked',
+        desktop_theme_mode: desktopThemeMode,
+        wallpaper,
+        taskbar_position: taskbarPosition,
+        welcome_script: welcomeScript,
         lyux_apps: lyuxApps,
         taskbar_apps: taskbarApps,
         desktop_icons: desktopIcons,
@@ -558,31 +603,111 @@ export default function Profils({ notify, navigate, permissions = {} }) {
                 <div className="policy-mode-pills">
                   <Button
                     size="sm"
-                    variant={desktopThemePolicy === 'locked' ? 'primary' : 'default'}
+                    variant={desktopThemeMode === 'forced' ? 'primary' : 'default'}
                     icon="lock"
                     disabled={!canManage}
-                    onClick={() => setDesktopThemePolicy('locked')}
+                    onClick={() => {
+                      setDesktopThemeMode('forced')
+                      setDesktopThemePolicy('locked')
+                    }}
                   >
-                    Obliger ce thème
+                    Thème unique forcé
                   </Button>
                   <Button
                     size="sm"
-                    variant={desktopThemePolicy === 'unlocked' ? 'primary' : 'default'}
-                    icon="unlock"
+                    variant={desktopThemeMode === 'preset_list' ? 'primary' : 'default'}
+                    icon="layers"
                     disabled={!canManage}
-                    onClick={() => setDesktopThemePolicy('unlocked')}
+                    onClick={() => {
+                      setDesktopThemeMode('preset_list')
+                      setDesktopThemePolicy('unlocked')
+                    }}
                   >
-                    Autoriser le changement
+                    Choix préinstallé limité
                   </Button>
                 </div>
                 <small className="muted">
-                  {desktopThemePolicy === 'locked'
-                    ? 'Verrouillé : l’utilisateur ne peut pas modifier le thème du bureau.'
-                    : 'Préconfiguré par défaut : l’utilisateur peut choisir un autre thème installé.'}
+                  {desktopThemeMode === 'forced'
+                    ? 'Forcé pour tous : tout le monde reçoit ce thème, aucune modification possible.'
+                    : 'Choix limité : l’utilisateur peut choisir uniquement parmi les thèmes autorisés dans le catalogue ci-dessous, sans ajout ni téléchargement.'}
                 </small>
               </div>
             </Card>
           </div>
+
+          <Card
+            title="Fond d’écran par défaut"
+            subtitle="Choisissez un fond intégré ou importez une image du lycée"
+          >
+            <div className="form-stack">
+              <div className="wallpaper-preset-grid">
+                {WALLPAPER_PRESETS.map((wp) => {
+                  const active = !wallpaper.url && wallpaper.preset === wp.id
+                  return (
+                    <button
+                      key={wp.id}
+                      type="button"
+                      className={`wallpaper-preset-btn ${active ? 'active' : ''}`}
+                      disabled={!canManage}
+                      onClick={() => setWallpaper((prev) => ({ ...prev, preset: wp.id, url: '' }))}
+                    >
+                      <span className="wallpaper-preset-swatch" style={{ backgroundImage: wp.gradient }} />
+                      <span>{wp.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  className="input"
+                  placeholder="URL d’une image personnalisée (https://... ou /assets/...)"
+                  value={wallpaper.url}
+                  disabled={!canManage}
+                  onChange={(e) => setWallpaper((prev) => ({ ...prev, url: e.target.value }))}
+                  style={{ flex: 1, minWidth: 220 }}
+                />
+                {canManage && (
+                  <label className="btn btn-sm" style={{ cursor: 'pointer', margin: 0 }}>
+                    Importer une image
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        const reader = new FileReader()
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setWallpaper((prev) => ({ ...prev, url: reader.result }))
+                          }
+                        }
+                        reader.readAsDataURL(file)
+                      }}
+                    />
+                  </label>
+                )}
+                {wallpaper.url && canManage && (
+                  <Button size="sm" onClick={() => setWallpaper((prev) => ({ ...prev, url: '' }))}>
+                    Réinitialiser
+                  </Button>
+                )}
+              </div>
+
+              <SettingSwitchRow
+                title="Verrouiller le fond d’écran"
+                desc="Empêche les utilisateurs de changer l’arrière-plan du bureau."
+                checked={wallpaper.locked}
+                disabled={!canManage}
+                onChange={() => {
+                  const next = !wallpaper.locked
+                  setWallpaper((prev) => ({ ...prev, locked: next }))
+                  setKioskRestrictions((prev) => ({ ...prev, lock_wallpaper: next }))
+                }}
+              />
+            </div>
+          </Card>
 
           <Card
             title="Catalogue des thèmes du lycée (Boutique & Personnalisation)"
@@ -668,6 +793,55 @@ export default function Profils({ notify, navigate, permissions = {} }) {
 
       {tab === 'desktop' && (
         <div className="stacked">
+          <Card
+            title="Aperçu en direct du bureau"
+            subtitle="Prévisualisation du fond d’écran, de la barre des tâches, des icônes et du script de bienvenue"
+          >
+            <DesktopPreview
+              desktopTheme={desktopTheme}
+              desktopThemeMode={desktopThemeMode}
+              allowedThemesCount={themesCatalog.filter((t) => t.kind !== 'login' && t.allowed_for_users !== false).length}
+              wallpaper={wallpaper}
+              taskbarPosition={taskbarPosition}
+              taskbarLocked={Boolean(kioskRestrictions.lock_panels)}
+              taskbarApps={taskbarApps}
+              desktopIcons={desktopIcons}
+              webShortcuts={webShortcuts}
+              welcomeEnabled={welcomeScript.enabled}
+            />
+
+            <div className="desktop-position-bar">
+              <span className="info-label">Position de la barre des tâches :</span>
+              <div className="policy-mode-pills">
+                {[
+                  { id: 'bottom', label: 'Bas' },
+                  { id: 'top', label: 'Haut' },
+                  { id: 'left', label: 'Gauche' },
+                  { id: 'right', label: 'Droite' },
+                ].map((pos) => (
+                  <Button
+                    key={pos.id}
+                    size="sm"
+                    variant={taskbarPosition === pos.id ? 'primary' : 'default'}
+                    disabled={!canManage}
+                    onClick={() => setTaskbarPosition(pos.id)}
+                  >
+                    {pos.label}
+                  </Button>
+                ))}
+              </div>
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="muted" style={{ fontSize: 12 }}>Verrouiller la barre</span>
+                <Toggle
+                  checked={Boolean(kioskRestrictions.lock_panels)}
+                  onChange={() => toggleKioskFlag('lock_panels')}
+                  label="Verrouiller la barre des tâches"
+                  disabled={!canManage}
+                />
+              </div>
+            </div>
+          </Card>
+
           <div className="grid-1-1">
             <Card
               title="Barre des tâches par défaut"
@@ -842,11 +1016,42 @@ export default function Profils({ notify, navigate, permissions = {} }) {
             </Card>
 
             <Card
-              title="Applications système LyuX"
-              subtitle="Outils intégrés activés sur les postes clients"
+              title="Script de bienvenue & Modules LyuX"
+              subtitle="Exécuté à l’ouverture de session — activable, désactivable et personnalisable"
             >
               <div className="form-stack">
-                {lyuxApps.map((app) => (
+                <SettingSwitchRow
+                  title="Script de bienvenue par défaut"
+                  desc="Affiche la fenêtre d’accueil du lycée à la connexion."
+                  checked={welcomeScript.enabled}
+                  onChange={() => setWelcomeScript((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                  disabled={!canManage}
+                />
+
+                {welcomeScript.enabled && (
+                  <div className="welcome-editor-wrap">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <span className="info-label">Code du script (Python / Shell)</span>
+                      {canManage && (
+                        <Button
+                          size="sm"
+                          onClick={() => setWelcomeScript((prev) => ({ ...prev, code: DEFAULT_WELCOME_CODE }))}
+                        >
+                          Réinitialiser par défaut
+                        </Button>
+                      )}
+                    </div>
+                    <textarea
+                      className="welcome-script-editor"
+                      rows={6}
+                      value={welcomeScript.code}
+                      disabled={!canManage}
+                      onChange={(e) => setWelcomeScript((prev) => ({ ...prev, code: e.target.value }))}
+                    />
+                  </div>
+                )}
+
+                {lyuxApps.filter((a) => a.id !== 'welcome').map((app) => (
                   <SettingSwitchRow
                     key={app.id}
                     title={app.name}
