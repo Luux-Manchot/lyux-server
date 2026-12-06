@@ -418,9 +418,8 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
                           className={`fleet-polygon ${isSel ? 'selected' : ''} ${editMode ? 'editable' : ''}`}
                           style={{
                             '--block-color': shape.color,
-                            fill: isSel ? `${shape.color}26` : `${shape.color}14`,
                             stroke: shape.color,
-                            strokeWidth: isSel ? 2.5 : 1.5,
+                            strokeWidth: isSel ? 2.5 : 1.75,
                           }}
                           onPointerDown={(e) => startDrag(e, b.id, idx, 'move')}
                           onClick={(e) => {
