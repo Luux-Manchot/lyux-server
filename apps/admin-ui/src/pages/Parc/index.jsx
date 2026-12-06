@@ -106,6 +106,32 @@ function polygonCenter(points) {
   return { x: sum.x / points.length, y: sum.y / points.length }
 }
 
+function roundedPolygonPath(pointsPx, radius = 9) {
+  const n = pointsPx.length
+  if (n < 3) return ''
+  const parts = []
+  for (let i = 0; i < n; i += 1) {
+    const prev = pointsPx[(i - 1 + n) % n]
+    const curr = pointsPx[i]
+    const next = pointsPx[(i + 1) % n]
+    const v1x = prev.x - curr.x
+    const v1y = prev.y - curr.y
+    const v2x = next.x - curr.x
+    const v2y = next.y - curr.y
+    const len1 = Math.hypot(v1x, v1y) || 1
+    const len2 = Math.hypot(v2x, v2y) || 1
+    const r = Math.min(radius, len1 / 2.2, len2 / 2.2)
+    const p1x = curr.x + (v1x / len1) * r
+    const p1y = curr.y + (v1y / len1) * r
+    const p2x = curr.x + (v2x / len2) * r
+    const p2y = curr.y + (v2y / len2) * r
+    parts.push(i === 0 ? `M ${p1x.toFixed(1)} ${p1y.toFixed(1)}` : `L ${p1x.toFixed(1)} ${p1y.toFixed(1)}`)
+    parts.push(`Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`)
+  }
+  parts.push('Z')
+  return parts.join(' ')
+}
+
 export default function Parc({ notify, buildings, onCreateBuilding, navigateBuilding }) {
   const [rooms, setRooms] = useState([])
   const [machines, setMachines] = useState([])
@@ -407,19 +433,33 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
                   height={rows * CELL}
                   viewBox={`0 0 ${cols * CELL} ${rows * CELL}`}
                 >
+                  <defs>
+                    {buildings.map((b, idx) => {
+                      const shape = getShape(b.id, idx)
+                      const pxPts = shape.points.map((p) => ({ x: p.x * CELL, y: p.y * CELL }))
+                      const d = roundedPolygonPath(pxPts, 9)
+                      return (
+                        <clipPath id={`fleet-clip-${b.id}`} key={`clip-${b.id}`}>
+                          <path d={d} />
+                        </clipPath>
+                      )
+                    })}
+                  </defs>
                   {buildings.map((b, idx) => {
                     const shape = getShape(b.id, idx)
                     const isSel = selectedBuilding?.id === b.id
-                    const ptsAttr = shape.points.map((p) => `${p.x * CELL},${p.y * CELL}`).join(' ')
+                    const pxPts = shape.points.map((p) => ({ x: p.x * CELL, y: p.y * CELL }))
+                    const d = roundedPolygonPath(pxPts, 9)
+                    const bounds = polygonBounds(shape.points)
                     return (
                       <g key={b.id}>
-                        <polygon
-                          points={ptsAttr}
+                        <path
+                          d={d}
                           className={`fleet-polygon ${isSel ? 'selected' : ''} ${editMode ? 'editable' : ''}`}
                           style={{
                             '--block-color': shape.color,
-                            stroke: shape.color,
-                            strokeWidth: isSel ? 2.5 : 1.75,
+                            stroke: isSel ? shape.color : 'var(--border-strong)',
+                            strokeWidth: isSel ? 2 : 1,
                           }}
                           onPointerDown={(e) => startDrag(e, b.id, idx, 'move')}
                           onClick={(e) => {
@@ -427,6 +467,15 @@ export default function Parc({ notify, buildings, onCreateBuilding, navigateBuil
                             setSelectedId(b.id)
                           }}
                           onDoubleClick={() => !editMode && navigateBuilding(b)}
+                        />
+                        <rect
+                          x={bounds.minX * CELL}
+                          y={bounds.minY * CELL}
+                          width={bounds.w * CELL}
+                          height={5}
+                          fill={shape.color}
+                          clipPath={`url(#fleet-clip-${b.id})`}
+                          style={{ pointerEvents: 'none' }}
                         />
 
                         {editMode && isSel && shape.points.map((pt, eIdx) => {
