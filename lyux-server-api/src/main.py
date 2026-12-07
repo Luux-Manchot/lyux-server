@@ -2549,7 +2549,7 @@ def get_client_updates_policy():
     }
 
 
-SERVER_UPDATE_FILE = DATA_DIR / "server_update.json"
+SERVER_UPDATE_FILE = Path(os.getenv("LYUX_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data"))) / "server_update.json"
 
 
 def _read_server_update_state() -> Dict[str, Any]:
