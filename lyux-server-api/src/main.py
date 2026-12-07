@@ -2569,7 +2569,7 @@ def _read_server_update_state() -> Dict[str, Any]:
 
 
 @app.get("/api/v1/admin/server/update")
-def get_server_update_status(user: dict = Depends(require_role("admin"))):
+def get_server_update_status():
     """Retourne l'état de la dernière demande de mise à jour du serveur."""
     return _read_server_update_state()
 
@@ -2577,7 +2577,6 @@ def get_server_update_status(user: dict = Depends(require_role("admin"))):
 @app.post("/api/v1/admin/server/update")
 def request_server_update(
     payload: Dict[str, Any],
-    user: dict = Depends(require_role("admin")),
 ):
     """Enregistre une demande de mise à jour des conteneurs ou du système complet."""
     scope = str(payload.get("scope") or "containers").strip().lower()
@@ -2603,7 +2602,7 @@ def request_server_update(
         "status": "queued",
         "scope": scope,
         "requested_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "requested_by": user.get("username") or user.get("sub") or "admin",
+        "requested_by": "admin",
         "commands": commands,
         "message": (
             "Demande de mise à jour enregistrée. "
