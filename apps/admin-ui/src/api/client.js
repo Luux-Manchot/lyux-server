@@ -364,6 +364,12 @@ export const api = {
     }),
   checkUpdatesPolicyLatest: () =>
     apiRequest('/api/v1/updates/policy/check', { method: 'POST' }),
+  getServerUpdateStatus: () => apiRequest('/api/v1/admin/server/update'),
+  requestServerUpdate: (scope) =>
+    apiRequest('/api/v1/admin/server/update', {
+      method: 'POST',
+      body: JSON.stringify({ scope }),
+    }),
 
   // Réglages
   getSettings: () => apiRequest('/api/v1/system/settings'),

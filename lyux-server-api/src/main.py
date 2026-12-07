@@ -2548,6 +2548,72 @@ def get_client_updates_policy():
         "apt_preferences": _build_apt_preferences(UPDATE_POLICY),
     }
 
+
+SERVER_UPDATE_FILE = DATA_DIR / "server_update.json"
+
+
+def _read_server_update_state() -> Dict[str, Any]:
+    if SERVER_UPDATE_FILE.exists():
+        try:
+            return json.loads(SERVER_UPDATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {
+        "status": "idle",
+        "scope": None,
+        "requested_at": None,
+        "requested_by": None,
+        "commands": [],
+        "message": "Aucune mise à jour serveur demandée.",
+    }
+
+
+@app.get("/api/v1/admin/server/update")
+def get_server_update_status(user: dict = Depends(require_role("admin"))):
+    """Retourne l'état de la dernière demande de mise à jour du serveur."""
+    return _read_server_update_state()
+
+
+@app.post("/api/v1/admin/server/update")
+def request_server_update(
+    payload: Dict[str, Any],
+    user: dict = Depends(require_role("admin")),
+):
+    """Enregistre une demande de mise à jour des conteneurs ou du système complet."""
+    scope = str(payload.get("scope") or "containers").strip().lower()
+    if scope not in ("containers", "system"):
+        raise HTTPException(status_code=400, detail="scope invalide (attendu: 'containers' ou 'system')")
+
+    commands = (
+        [
+            "cd /opt/lyux-server",
+            "git pull origin main",
+            "docker compose up -d --build",
+        ]
+        if scope == "containers"
+        else [
+            "sudo apt update && sudo apt upgrade -y",
+            "cd /opt/lyux-server",
+            "git pull origin main",
+            "docker compose up -d --build",
+        ]
+    )
+
+    state = {
+        "status": "queued",
+        "scope": scope,
+        "requested_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "requested_by": user.get("username") or user.get("sub") or "admin",
+        "commands": commands,
+        "message": (
+            "Demande de mise à jour enregistrée. "
+            "Si le service hôte de mise à jour automatique n'est pas actif, exécutez les commandes ci-dessous sur le serveur."
+        ),
+    }
+    SERVER_UPDATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SERVER_UPDATE_FILE.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    return state
+
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse, RedirectResponse, Response
 from release_registry import ReleaseRegistry
 from apt_repo import SignedAptRepository
