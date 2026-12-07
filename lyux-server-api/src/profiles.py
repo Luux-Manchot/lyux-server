@@ -336,12 +336,13 @@ DEFAULT_KDE_ACCESS: Dict[str, Dict[str, bool]] = {
 
 def load_default_welcome_app_code() -> str:
     """Charge le code source réel de l'application Python de bienvenue (lyux-desktop/applications/welcome/src/main.py)."""
-    candidate = Path(__file__).resolve().parents[3] / "lyux-desktop" / "applications" / "welcome" / "src" / "main.py"
-    if candidate.is_file():
-        try:
-            return candidate.read_text(encoding="utf-8")
-        except Exception:
-            pass
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "lyux-desktop" / "applications" / "welcome" / "src" / "main.py"
+        if candidate.is_file():
+            try:
+                return candidate.read_text(encoding="utf-8")
+            except Exception:
+                pass
     return "# Fichier welcome/src/main.py introuvable sur le serveur.\n"
 
 
