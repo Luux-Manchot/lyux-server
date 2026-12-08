@@ -247,6 +247,27 @@ services:
     networks:
       - lyux-net
 
+  # --- Keycloak SSO (optionnel, profil 'sso' uniquement) ---
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: lyux-keycloak
+    profiles: ["sso"]
+    restart: unless-stopped
+    command: start-dev
+    environment:
+      KEYCLOAK_ADMIN: "${KEYCLOAK_ADMIN:-admin}"
+      KEYCLOAK_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD requis}"
+      KC_PROXY_HEADERS: xforwarded
+    ports:
+      - "${KEYCLOAK_HTTP_PORT:-8090}:8080"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.keycloak.rule=Host(`sso.lyux.lan`)"
+      - "traefik.http.routers.keycloak.entrypoints=web"
+      - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
+    networks:
+      - lyux-net
+
 networks:
   lyux-net:
     name: lyux-internal-network

@@ -1,0 +1,29 @@
+{
+  "org.mozilla.firefox": {
+    "id": "org.mozilla.firefox",
+    "name": "Firefox",
+    "package": "org.mozilla.firefox",
+    "category": "Flathub",
+    "icon": "https://dl.flathub.org/media/icons/128x128/org.mozilla.firefox.png",
+    "description": "Fast, Private & Safe Web Browser",
+    "allowed_roles": [
+      "admin"
+    ],
+    "allowed_groups": [
+      "admin"
+    ],
+    "auto_update": true,
+    "deployed": true,
+    "version": "161.0.1",
+    "target": "Tous les postes",
+    "source": "Flathub",
+    "format": "Flatpak",
+    "link": "https://flathub.org/apps/org.mozilla.firefox",
+    "launch_args": "",
+    "latest_version": "161.0.1",
+    "license": "MPL-2.0",
+    "developer": "Mozilla",
+    "up_to_date": true,
+    "enabled": true
+  }
+}

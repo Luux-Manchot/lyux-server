@@ -9,6 +9,3 @@ services:
 
   lyux-admin-ui:
     image: ghcr.io/luux-manchot/lyux-admin-ui:${LYUX_CHANNEL:-beta}
-
-  bor-server:
-    image: ghcr.io/luux-manchot/lyux-bor-server:${LYUX_CHANNEL:-beta}

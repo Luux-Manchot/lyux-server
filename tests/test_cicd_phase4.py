@@ -41,7 +41,7 @@ class TestContainersWorkflow:
             item["name"]
             for item in self.data["jobs"]["build-and-push"]["strategy"]["matrix"]["include"]
         ]
-        for expected in ["lyux-api", "lyux-admin-ui", "lyux-hub", "lyux-bor-server"]:
+        for expected in ["lyux-api", "lyux-admin-ui", "lyux-hub"]:
             assert expected in matrix_names, f"Image '{expected}' absente de la matrice"
 
     def test_registry_ghcr(self):

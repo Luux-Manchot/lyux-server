@@ -54,10 +54,18 @@ const API_BASE = window.LYUX_API_BASE
 
 Le shim ne reproduit que `cockpit.location`, `cockpit.onlocationchanged` et un `cockpit.file().read()` vide : **le conteneur n'a pas accès au `/etc` de l'hôte**. Le plugin `cockpit-users` reste donc hérité et incomplet (`users.js`, `users.css`, `po.js` absents).
 
+## Architecture retenue (Phase 4)
+
+- **`lyux-admin-ui` (port `8087`)** : unique panneau d'administration fonctionnelle (React + Vite), servi par `apps/admin-ui/server.mjs` qui proxifie `/api/*`, `/health`, `/docs` et `/openapi.json` vers `host.docker.internal:8000`.
+- **`lyux-hub` (port `8086`)** : portail d'entrée / aperçu des services du serveur.
+- **Cockpit natif (port `9090`)** : conservé uniquement pour l'administration système bas niveau (systemd, disques, réseau, journaux). Les 4 plugins Cockpit maison (`apps/cockpit/{discover,lyux,parc,users}`) ont été supprimés.
+- **LAM (`8082`) & GLPI (`8085`)** : validés pour l'administration annuaire bas niveau (LAM) et l'inventaire/ticketing (GLPI + `glpi-agent` sur les postes).
+- **Keycloak (`8090`, profil Docker `sso` optionnel)** : disponible via `docker compose --profile sso up -d` pour fédérer en OIDC si un besoin SSO multi-applications apparaît.
+
 ## Reste à faire avant de considérer le chantier terminé
 
 1. **Persistance de l'API** : `lyux-server-api/src/main.py` stocke tout en mémoire (`ROOM_CATALOG`, `CLIENT_VERSIONS`, etc.). Le volume `api_data:/app/data` est monté mais inutilisé. Ajouter SQLite/Postgres avant les issues #11 et #13.
-2. **Endpoint WOL** : `cockpit-parc` appelle `/api/v1/parc/wol`, l'issue #13 spécifie `POST /api/v1/control/wake`. Ni l'un ni l'autre n'existe côté API.
-3. **Sécurité** : `/api/v1/auth/sync` lit `/etc/passwd`, `/etc/shadow` et `/etc/group`. À remplacer par LDAP/`samba-tool` avant d'exposer l'API hors de l'hôte.
-4. **ADR-013** : `SYSTEM_SETTINGS` est défini deux fois dans `main.py` (lignes ~160 et ~1069) ; `enrollment_enabled` est écrasé au démarrage.
+2. **Endpoint WOL** : unifié sur `POST /api/v1/control/wake` (corrigé dans `cockpit-parc` et exposé dans `routers/admin.py`).
+3. **Sécurité** : `/api/v1/auth/sync` interroge désormais SSSD/NSS via `getent` (Phase 1), sans lecture directe de `/etc/passwd`, `/etc/shadow` ou `/etc/group`.
+4. **ADR-013** : `SYSTEM_SETTINGS` est désormais défini en source unique dans `lyux-server-api/src/state.py` (Phase 2).
 5. **ADR-011** : `cockpit-lyux` utilise encore Tailwind/Lucide/Google Fonts via CDN. À migrer vers les assets locaux de `cockpit-parc`.

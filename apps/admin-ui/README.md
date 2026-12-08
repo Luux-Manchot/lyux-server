@@ -1,20 +1,13 @@
-# LyuX Administration — prototype visuel
+# LyuX Administration — Panneau d'administration unifié
 
-Prototype autonome du futur panneau d'administration LyuX, réalisé en React + Vite.
-La couche visuelle est **le code frontend réel d'Open Admin** (`open-admin-org/open-admin`,
-licence MIT) : feuille de style compilée, polices Open Sans / Font Awesome, classes
-Bootstrap et conventions de balisage des vues Blade. Seules les données et la navigation
-sont adaptées au contexte de l'établissement.
+Interface d'administration de production de LyuX, réalisée en React + Vite (`lyux-admin-ui`, port `8087`).
+La couche visuelle réutilise le frontend Open Admin (`open-admin-org/open-admin`, licence MIT) :
+feuille de style compilée, polices Open Sans / Font Awesome, classes Bootstrap et conventions de balisage.
 
 ## Portée
 
-- **Prototype visuel uniquement** : aucune requête HTTP vers l'API, aucune écriture.
-- Les actions affichent une notification de simulation.
-- La recherche de l'en-tête filtre le menu latéral (il n'y a plus de champ de recherche dans la sidebar) ; le bouton de notifications ouvre les événements récents simulés.
-- Le profil « Alex Moreau » est affiché en bas de la sidebar, à la place de l'ancien bandeau « Mode prototype ». Un clic ouvre un menu avec l'action « Se déconnecter » (simulation).
-- Les données sont définies dans `src/data/mock.js`.
-- Le service n'est **pas** branché sur `docker-compose.yml` ni sur le Hub LyuX (`lyux-hub`).
-- Le panneau Cockpit natif reste l'outil d'administration système de référence.
+- **Panneau d'administration unique** : branché sur `lyux-server-api` via `server.mjs` (proxy `/api/*` et `/health` vers `host.docker.internal:8000`) et déployé dans `lyux-server-infra/docker-compose.yml`.
+- **Cockpit natif (port 9090)** : conservé uniquement pour l'administration système bas niveau (systemd, disques, réseau, journaux). Les 4 plugins Cockpit maison ont été retirés.
 - L'ancienne page « Classes & logiciels » est séparée en deux pages distinctes : **Utilisateurs** (`/utilisateurs/`, comptes, classes et groupes de TP) et **Logiciels** (`/logiciels/`, catalogue applicatif). L'ancienne URL `/pedagogie/` redirige vers `/logiciels/`.
 - Chaque domaine possède une vraie URL (`/dashboard/`, `/parc/`, `/pilotage/`, `/paquets/`, `/utilisateurs/`, `/logiciels/`, …) gérée par l'History API : les boutons précédent/suivant du navigateur fonctionnent.
 - Les titres et sous-titres redondants des pages ont été supprimés : le fil d'Ariane de la barre supérieure identifie la page, et il ne reste qu'une barre d'actions en haut du contenu.

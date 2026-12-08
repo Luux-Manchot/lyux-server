@@ -85,8 +85,8 @@
       "technicien": true,
       "direction": true,
       "viesco": true,
-      "enseignant": true,
-      "eleve": true
+      "enseignant": false,
+      "eleve": false
     },
     {
       "key": "parc.view",
@@ -116,6 +116,16 @@
       "direction": false,
       "viesco": true,
       "enseignant": true,
+      "eleve": false
+    },
+    {
+      "key": "parc.ssh_exec",
+      "feature": "Exécuter des commandes SSH nominatives sur le parc",
+      "admin": true,
+      "technicien": false,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
       "eleve": false
     },
     {
@@ -428,6 +438,27 @@
   ],
   "profile_audit_log": [
     {
+      "timestamp": "2026-12-05T23:36:53",
+      "actor": "dp.admin",
+      "action": "update_desktop_policy",
+      "profile_id": "desktop_policy",
+      "detail": "Politique visuelle et KDE Kiosk mise à jour"
+    },
+    {
+      "timestamp": "2026-12-05T23:33:00",
+      "actor": "dp.admin",
+      "action": "update_desktop_policy",
+      "profile_id": "desktop_policy",
+      "detail": "Politique visuelle et KDE Kiosk mise à jour"
+    },
+    {
+      "timestamp": "2026-12-05T20:02:31",
+      "actor": "dp.admin",
+      "action": "update_desktop_policy",
+      "profile_id": "desktop_policy",
+      "detail": "Politique visuelle et KDE Kiosk mise à jour"
+    },
+    {
       "timestamp": "2026-11-29T10:55:26",
       "actor": "lyux-admin",
       "action": "unassign_profile",
@@ -755,27 +786,6 @@
       "action": "reset_default",
       "profile_id": "eleve",
       "detail": "Restauration du profil LyuX par défaut"
-    },
-    {
-      "timestamp": "2026-11-26T19:10:13",
-      "actor": "lyux-admin",
-      "action": "pilot_apply",
-      "profile_id": "eleve",
-      "detail": "Pilote sur machine:PC-C14-01"
-    },
-    {
-      "timestamp": "2026-11-26T19:10:13",
-      "actor": "lyux-admin",
-      "action": "assign_profile",
-      "profile_id": "robotique",
-      "detail": "Affecté à user:m.curie"
-    },
-    {
-      "timestamp": "2026-11-26T19:10:13",
-      "actor": "lyux-admin",
-      "action": "save_profile",
-      "profile_id": "robotique",
-      "detail": "Thème=lyux-ocean, 2 paquet(s), kiosk=False"
     }
   ],
   "active_sessions": {},
@@ -795,5 +805,364 @@
       "last_sync_at": "2026-11-26T19:47:46",
       "files_synced": 0
     }
-  }
+  },
+  "ssh_enabled_machines": {
+    "C14-SSH-TEST": true,
+    "C14-PC55": false
+  },
+  "ssh_audit_log": [
+    {
+      "timestamp": "2026-12-05T19:02:32+00:00",
+      "actor": "supreme.test",
+      "is_supreme": true,
+      "effective_role": "admin",
+      "room_id": "",
+      "targets": [
+        "C14-SSH-TEST"
+      ],
+      "command": "uptime",
+      "ok_count": 1,
+      "total_count": 1
+    },
+    {
+      "timestamp": "2026-12-05T19:02:05+00:00",
+      "actor": "supreme.test",
+      "is_supreme": true,
+      "effective_role": "admin",
+      "room_id": "",
+      "targets": [
+        "C14-SSH-TEST"
+      ],
+      "command": "uptime",
+      "ok_count": 1,
+      "total_count": 1
+    },
+    {
+      "timestamp": "2026-12-05T13:04:04+00:00",
+      "actor": "supreme.test",
+      "is_supreme": true,
+      "effective_role": "admin",
+      "room_id": "",
+      "targets": [
+        "C14-SSH-TEST"
+      ],
+      "command": "uptime",
+      "ok_count": 1,
+      "total_count": 1
+    }
+  ],
+  "desktop_policy": {
+    "login_theme": "breeze",
+    "login_theme_policy": "locked",
+    "desktop_theme": "lyux-dark",
+    "desktop_theme_policy": "locked",
+    "desktop_theme_mode": "forced",
+    "wallpaper": {
+      "preset": "lyux-ocean",
+      "url": "",
+      "locked": true
+    },
+    "taskbar_position": "bottom",
+    "welcome_app": {
+      "mode": "disabled",
+      "active_custom_id": "",
+      "custom_apps": []
+    },
+    "lyux_apps": [
+      {
+        "id": "welcome",
+        "name": "Bienvenue LyuX",
+        "enabled": false,
+        "replaceable": true
+      },
+      {
+        "id": "support",
+        "name": "Support technique",
+        "enabled": true,
+        "replaceable": true
+      }
+    ],
+    "taskbar_apps": [
+      "firefox-esr",
+      "dolphin",
+      "konsole"
+    ],
+    "desktop_icons": [
+      "firefox-esr"
+    ],
+    "web_shortcuts": [
+      {
+        "name": "Pronote",
+        "url": "https://pronote.lycee.fr"
+      }
+    ],
+    "kiosk_restrictions": {
+      "lock_users_kcm": true,
+      "lock_network_kcm": true,
+      "lock_sddm_kcm": true,
+      "lock_updates_kcm": false,
+      "lock_wallpaper": true,
+      "lock_panels": true,
+      "disable_shell_access": true
+    },
+    "kde_access": {
+      "kcm_lookandfeel": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_colors": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_wallpaper": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_panels": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_screenlocker": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_kwallet": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_networkmanagement": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_bluetooth": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_users": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_sddm": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_updates": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_powerdevil": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_clock": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_kscreen": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_pulseaudio": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_printer_manager": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_keyboard_mouse": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "action_shell_access": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": false,
+        "technicien": true
+      },
+      "action_discover": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      }
+    },
+    "updated_at": "2026-12-05T22:36:53+00:00"
+  },
+  "themes_catalog": [
+    {
+      "id": "lyux-ocean",
+      "name": "LyuX Océan (Défaut)",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#0284c7",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "lyux-dark",
+      "name": "LyuX Sombre",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#0f172a",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "lyux-light",
+      "name": "LyuX Clair",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#e2e8f0",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.Orchis",
+      "name": "Orchis KDE (Clair)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#3b82f6",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.Orchis-dark",
+      "name": "Orchis KDE (Sombre)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#1e293b",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.WhiteSur",
+      "name": "WhiteSur (Style macOS Clair)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#f8fafc",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.WhiteSur-dark",
+      "name": "WhiteSur (Style macOS Sombre)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#111827",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "org.kde.breeze.desktop",
+      "name": "KDE Breeze",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#1d99f3",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "lyux-sddm",
+      "name": "LyuX SDDM (Défaut)",
+      "kind": "login",
+      "source": "Intégré",
+      "swatch": "#0369a1",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "breeze",
+      "name": "KDE Breeze (SDDM)",
+      "kind": "login",
+      "source": "Intégré",
+      "swatch": "#1d99f3",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "elarun",
+      "name": "Elarun (SDDM)",
+      "kind": "login",
+      "source": "Intégré",
+      "swatch": "#334155",
+      "allowed_for_users": true,
+      "builtin": true
+    }
+  ],
+  "classes": {
+    "1G1": {
+      "id": "1G1",
+      "name": "Première Générale 1",
+      "level": "1ère",
+      "room_default": "B204",
+      "tags": [],
+      "members": [],
+      "samba_share": "/srv/samba/classes/1G1"
+    },
+    "1G2": {
+      "id": "1G2",
+      "name": "Première Générale 2 (Sciences)",
+      "level": "1ère",
+      "room_default": "S102",
+      "tags": [],
+      "members": [],
+      "samba_share": "/srv/samba/classes/1G2"
+    },
+    "TG1": {
+      "id": "TG1",
+      "name": "Terminale Générale 1",
+      "level": "Terminale",
+      "room_default": "B204",
+      "tags": [],
+      "members": [],
+      "samba_share": "/srv/samba/classes/TG1"
+    },
+    "2NDE3": {
+      "id": "2NDE3",
+      "name": "Seconde 3",
+      "level": "2nde",
+      "room_default": "B204",
+      "tags": [],
+      "members": [],
+      "samba_share": "/srv/samba/classes/2NDE3"
+    }
+  },
+  "tags": [
+    "1g1"
+  ]
 }

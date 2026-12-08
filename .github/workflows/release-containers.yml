@@ -39,9 +39,6 @@ jobs:
           - name: lyux-hub
             context: ./apps
             dockerfile: ./apps/hub/Dockerfile
-          - name: lyux-bor-server
-            context: ./lyux-server-infra
-            dockerfile: ./lyux-server-infra/Dockerfile.bor
 
     steps:
       - name: Checkout repository
