@@ -108,7 +108,7 @@ jobs:
               "registry": "ghcr.io/luux-manchot",
               "tag": "${TAG}",
               "channel_tag": "${CHANNEL}",
-              "images": ["lyux-api", "lyux-admin-ui", "lyux-hub", "lyux-bor-server"]
+              "images": ["lyux-api", "lyux-admin-ui", "lyux-hub"]
             },
             "changelog_url": "https://github.com/${REPO}/releases/tag/${TAG}"
           }

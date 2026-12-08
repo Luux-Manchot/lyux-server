@@ -44,7 +44,7 @@ function proxyToApi(req, res) {
 
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0]
-  if (urlPath.startsWith('/api/') || urlPath.startsWith('/docs') || urlPath === '/openapi.json') {
+  if (urlPath.startsWith('/api/') || urlPath.startsWith('/docs') || urlPath === '/openapi.json' || urlPath === '/health') {
     proxyToApi(req, res)
     return
   }

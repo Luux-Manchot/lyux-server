@@ -93,7 +93,7 @@ Le script [`scripts/backup-321.sh`](scripts/backup-321.sh) automatise :
 |---|---|
 | `sudo lyux-update --channel beta` (ou `stable`) | Met à jour les images Docker de la pile (`docker compose pull && up -d`) et nettoie les anciennes images. |
 | `sudo systemctl status lyux-api` / `sudo systemctl restart lyux-api` | Vérifie ou redémarre l'API LyuX Control (`uvicorn` sur le port `8000`). |
-| `cd /opt/lyux/lyux-server-infra && sudo docker compose ps` | Affiche l'état des conteneurs (`traefik`, `glpi`, `lam`, `bor-server`, `supervision`, etc.). |
+| `cd /opt/lyux/lyux-server-infra && sudo docker compose ps` | Affiche l'état des conteneurs (`traefik`, `glpi`, `lam`, `supervision`, etc.). |
 | `sudo docker compose logs -f --tail 50 <service>` | Suit les journaux d'un conteneur en temps réel. |
 | `sudo /usr/local/bin/lyux-update-issue.sh` | Rafraîchit l'écran d'accueil console (`/etc/issue`) avec l'IP et les services actifs. |
 | `sudo BACKUP_ENCRYPTION_KEY=... ./scripts/backup-321.sh` | Lance une sauvegarde chiffrée AES-256 (GLPI + Samba + LDAP) dans `/srv/backups/daily/`. |

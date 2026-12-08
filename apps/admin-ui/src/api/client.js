@@ -132,18 +132,6 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(meta),
     }),
-  getMachinesLayout: (roomId) =>
-    apiRequest(roomId ? `/api/v1/machines/layout?room_id=${encodeURIComponent(roomId)}` : '/api/v1/machines/layout'),
-  saveMachinesLayout: (roomId, layout) =>
-    apiRequest('/api/v1/machines/layout', {
-      method: 'PUT',
-      body: JSON.stringify({ room_id: roomId, layout }),
-    }),
-  updateMachineMeta: (hostname, meta) =>
-    apiRequest(`/api/v1/machines/${encodeURIComponent(hostname)}/meta`, {
-      method: 'PUT',
-      body: JSON.stringify(meta),
-    }),
   createRoom: (payload) =>
     apiRequest('/api/v1/rooms', {
       method: 'POST',
@@ -153,6 +141,12 @@ export const api = {
     apiRequest(`/api/v1/rooms/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   getMachines: () => apiRequest('/api/v1/machines'),
+  getParcStatus: () => apiRequest('/api/v1/parc/status'),
+  toggleEnrollment: (enabled) =>
+    apiRequest('/api/v1/parc/enrollment-toggle', {
+      method: 'POST',
+      body: JSON.stringify({ enabled }),
+    }),
   getInventory: () => apiRequest('/api/v1/parc/inventory'),
   wakeMachine: (hostname, mac) =>
     apiRequest('/api/v1/control/wake', {
@@ -237,6 +231,31 @@ export const api = {
     apiRequest(`/api/v1/classes/${encodeURIComponent(classId)}/members`, {
       method: 'POST',
       body: JSON.stringify({ username, action }),
+    }),
+  assignTeacherToClass: (payload) =>
+    apiRequest('/api/v1/classes/assign-teacher', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  addClassSubgroups: (payload) =>
+    apiRequest('/api/v1/classes/subgroups', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  changeStudentClass: (payload) =>
+    apiRequest('/api/v1/students/change-class', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  simulateRollover: (payload) =>
+    apiRequest('/api/v1/rollover/simulate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  applyRollover: (payload) =>
+    apiRequest('/api/v1/rollover/apply', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   getTags: () => apiRequest('/api/v1/tags'),
   createTag: (name) =>
@@ -371,7 +390,8 @@ export const api = {
       body: JSON.stringify({ scope }),
     }),
 
-  // Réglages
+  // Réglages & Santé
+  getHealth: () => apiRequest('/health'),
   getSettings: () => apiRequest('/api/v1/system/settings'),
   saveSettings: (payload) =>
     apiRequest('/api/v1/system/settings', {
