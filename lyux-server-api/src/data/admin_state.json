@@ -1,0 +1,734 @@
+{
+  "setup": {
+    "configured": false,
+    "school_name": "Lycée Opération Manchot",
+    "uai_code": "",
+    "academy": "",
+    "school_year": "2026 – 2027",
+    "domain": "lyux.lan",
+    "admin_email": "administration@lyux.lan",
+    "timezone": "Europe/Paris",
+    "network": {
+      "server_ip": "192.168.10.1",
+      "subnet": "192.168.10.0/24",
+      "gateway": "192.168.10.254",
+      "dns": "192.168.10.1"
+    },
+    "modules": {
+      "samba_ad": true,
+      "glpi": true,
+      "uptime_kuma": true,
+      "apt_cache": true,
+      "veyon": true,
+      "sso": false
+    },
+    "enrollment_enabled": true,
+    "auto_update": true,
+    "update_window": "22:00 – 05:00",
+    "default_profiles": [
+      "standard",
+      "nsi",
+      "sciences",
+      "multimedia"
+    ],
+    "updated_at": null
+  },
+  "roles": [
+    {
+      "id": "admin",
+      "name": "Administrateur",
+      "description": "Accès complet au serveur et aux outils système",
+      "priority": 100,
+      "system": true
+    },
+    {
+      "id": "technicien",
+      "name": "Technicien",
+      "description": "Maintenance du parc, postes, dépôts, profils globaux et diagnostic technique",
+      "priority": 85,
+      "system": true
+    },
+    {
+      "id": "direction",
+      "name": "Direction",
+      "description": "Pilotage pédagogique et rapports consolidés",
+      "priority": 70,
+      "system": true
+    },
+    {
+      "id": "viesco",
+      "name": "Vie scolaire",
+      "description": "Suivi des élèves et des inscriptions",
+      "priority": 55,
+      "system": true
+    },
+    {
+      "id": "enseignant",
+      "name": "Enseignant",
+      "description": "Classes, partages pédagogiques et logiciels",
+      "priority": 40,
+      "system": true
+    },
+    {
+      "id": "eleve",
+      "name": "Élève",
+      "description": "Poste personnel et ressources de sa classe",
+      "priority": 10,
+      "system": true
+    }
+  ],
+  "permission_matrix": [
+    {
+      "key": "dashboard.view",
+      "feature": "Tableau de bord & indicateurs",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": true,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "parc.view",
+      "feature": "Consulter le parc, bâtiments et salles",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": true,
+      "enseignant": true,
+      "eleve": false
+    },
+    {
+      "key": "parc.manage",
+      "feature": "Gérer bâtiments, salles, postes et Wake-on-LAN",
+      "admin": true,
+      "technicien": true,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "parc.room_lock",
+      "feature": "Verrouiller / piloter une séance en salle",
+      "admin": true,
+      "technicien": true,
+      "direction": false,
+      "viesco": true,
+      "enseignant": true,
+      "eleve": false
+    },
+    {
+      "key": "parc.ssh_exec",
+      "feature": "Exécuter des commandes SSH nominatives sur le parc",
+      "admin": true,
+      "technicien": false,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "apps.view",
+      "feature": "Consulter le catalogue d'applications",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": true,
+      "enseignant": true,
+      "eleve": true
+    },
+    {
+      "key": "apps.manage",
+      "feature": "Ajouter et déployer des applications",
+      "admin": true,
+      "technicien": true,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "profiles.view",
+      "feature": "Consulter les profils globaux lycée",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": true,
+      "enseignant": true,
+      "eleve": false
+    },
+    {
+      "key": "profiles.manage",
+      "feature": "Configurer et affecter les profils globaux",
+      "admin": true,
+      "technicien": true,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "releases.view",
+      "feature": "Consulter les versions OS et le dépôt APT",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "releases.manage",
+      "feature": "Signer, publier et révoquer des releases OS",
+      "admin": true,
+      "technicien": true,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "users.view",
+      "feature": "Consulter les comptes et classes",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": true,
+      "enseignant": true,
+      "eleve": false
+    },
+    {
+      "key": "users.manage",
+      "feature": "Créer/modifier comptes, classes et mots de passe",
+      "admin": true,
+      "technicien": false,
+      "direction": false,
+      "viesco": true,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "roles.view",
+      "feature": "Consulter les rôles et la matrice de permissions",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "roles.manage",
+      "feature": "Créer des rôles et modifier les permissions",
+      "admin": true,
+      "technicien": false,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "setup.manage",
+      "feature": "Configurer l'établissement, les modules et le serveur",
+      "admin": true,
+      "technicien": true,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "cockpit.access",
+      "feature": "Accéder à la console système native (Cockpit)",
+      "admin": true,
+      "technicien": true,
+      "direction": false,
+      "viesco": false,
+      "enseignant": false,
+      "eleve": false
+    },
+    {
+      "key": "sessions.multi",
+      "feature": "Autoriser les sessions simultanées sur plusieurs postes",
+      "admin": true,
+      "technicien": true,
+      "direction": true,
+      "viesco": false,
+      "enseignant": true,
+      "eleve": false
+    }
+  ],
+  "releases": [
+    {
+      "id": "rel-1.0.0",
+      "version": "1.0.0",
+      "build": "20261122",
+      "channel": "stable",
+      "state": "published",
+      "signature": "Vérifiée",
+      "released_at": "2026-11-22",
+      "size": "1.42 Go",
+      "notes": "Version socle Debian 13 Trixie + KDE X11 + OOBE multi-établissements.",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "id": "rel-0.9.8",
+      "version": "0.9.8",
+      "build": "20261015",
+      "channel": "archive",
+      "state": "archived",
+      "signature": "Vérifiée",
+      "released_at": "2026-10-15",
+      "size": "1.38 Go",
+      "notes": "Ancienne image de test salle C14.",
+      "sha256": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"
+    }
+  ],
+  "release_policy": {
+    "channel": "stable",
+    "auto_update": true,
+    "update_window": "22:00 – 05:00",
+    "require_signed": true,
+    "canary_room": "C14"
+  },
+  "rbac_schema": "lyux-rbac-matrix",
+  "rbac_schema_version": 1,
+  "profiles": {
+    "global-socle": {
+      "id": "global-socle",
+      "name": "Socle global lycée",
+      "description": "Configuration commune appliquée à tous les utilisateurs et postes du lycée",
+      "scope": "global",
+      "kiosk_locked": false,
+      "packages": [
+        "firefox-esr",
+        "libreoffice",
+        "vlc"
+      ],
+      "desktop_theme": "lyux-ocean",
+      "desktop_theme_policy": "choice",
+      "login_theme": "lyux-sddm",
+      "login_theme_policy": "locked",
+      "lock_theme": "lyux-lock-default",
+      "lock_policy": "locked",
+      "desktop_defaults": {
+        "taskbar_position": "bottom",
+        "taskbar_apps": [
+          "firefox-esr",
+          "dolphin",
+          "konsole"
+        ],
+        "desktop_icons": [
+          "firefox-esr",
+          "trash"
+        ],
+        "web_shortcuts": []
+      },
+      "defaults_version": 1
+    },
+    "eleve": {
+      "id": "eleve",
+      "name": "Profil Élève",
+      "description": "Environnement élève standard avec restrictions Kiosk",
+      "scope": "role",
+      "kiosk_locked": true,
+      "packages": [
+        "thonny",
+        "geogebra"
+      ],
+      "desktop_theme": "lyux-ocean",
+      "desktop_theme_policy": "choice",
+      "login_theme": "lyux-sddm",
+      "login_theme_policy": "locked",
+      "lock_theme": "lyux-lock-default",
+      "lock_policy": "locked",
+      "desktop_defaults": {
+        "taskbar_position": "bottom",
+        "taskbar_apps": [
+          "firefox-esr",
+          "dolphin",
+          "konsole"
+        ],
+        "desktop_icons": [
+          "mon-ent",
+          "firefox-esr",
+          "trash"
+        ],
+        "web_shortcuts": [
+          {
+            "name": "Mon ENT",
+            "url": "https://monlycee.net"
+          }
+        ]
+      },
+      "defaults_version": 1
+    },
+    "enseignant": {
+      "id": "enseignant",
+      "name": "Profil Professeur",
+      "description": "Environnement pédagogique mobile avec Veyon Master et outils de classe",
+      "scope": "role",
+      "kiosk_locked": false,
+      "packages": [
+        "veyon",
+        "libreoffice",
+        "obs-studio"
+      ],
+      "desktop_theme": "lyux-ocean"
+    },
+    "technicien": {
+      "id": "technicien",
+      "name": "Profil Technicien",
+      "description": "Outils de diagnostic réseau, maintenance parc et console",
+      "scope": "role",
+      "kiosk_locked": false,
+      "packages": [
+        "wireshark",
+        "nmap",
+        "htop"
+      ],
+      "desktop_theme": "lyux-dark"
+    },
+    "nsi": {
+      "id": "nsi",
+      "name": "Spécialité NSI",
+      "description": "Environnement développement Python, C/C++, Web et Git",
+      "scope": "group",
+      "kiosk_locked": false,
+      "packages": [
+        "thonny",
+        "code",
+        "git",
+        "python3-pytest"
+      ],
+      "desktop_theme": "lyux-ocean"
+    },
+    "sciences": {
+      "id": "sciences",
+      "name": "Sciences & Labo",
+      "description": "Outils de physique-chimie, SVT et acquisition",
+      "scope": "group",
+      "kiosk_locked": false,
+      "packages": [
+        "stellarium",
+        "avogadro"
+      ],
+      "desktop_theme": "lyux-ocean"
+    },
+    "multimedia": {
+      "id": "multimedia",
+      "name": "Arts & Multimédia",
+      "description": "Création graphique, audio et montage vidéo",
+      "scope": "group",
+      "kiosk_locked": false,
+      "packages": [
+        "gimp",
+        "inkscape",
+        "audacity",
+        "kdenlive"
+      ],
+      "desktop_theme": "lyux-ocean"
+    }
+  },
+  "profile_assignments": [
+    {
+      "target_type": "global",
+      "target_id": "*",
+      "profile_id": "global-socle"
+    },
+    {
+      "target_type": "role",
+      "target_id": "eleve",
+      "profile_id": "eleve"
+    },
+    {
+      "target_type": "role",
+      "target_id": "enseignant",
+      "profile_id": "enseignant"
+    },
+    {
+      "target_type": "role",
+      "target_id": "technicien",
+      "profile_id": "technicien"
+    },
+    {
+      "target_type": "group",
+      "target_id": "T-NSI",
+      "profile_id": "nsi"
+    },
+    {
+      "target_type": "group",
+      "target_id": "1-NSI",
+      "profile_id": "nsi"
+    }
+  ],
+  "profile_audit_log": [],
+  "desktop_policy": {
+    "login_theme": "lyux-sddm",
+    "login_theme_policy": "locked",
+    "desktop_theme": "lyux-ocean",
+    "desktop_theme_policy": "locked",
+    "desktop_theme_mode": "forced",
+    "wallpaper": {
+      "preset": "lyux-ocean",
+      "url": "",
+      "locked": true
+    },
+    "taskbar_position": "bottom",
+    "welcome_app": {
+      "mode": "disabled",
+      "active_custom_id": "",
+      "custom_apps": []
+    },
+    "lyux_apps": [
+      {
+        "id": "welcome",
+        "name": "Bienvenue LyuX",
+        "enabled": false,
+        "replaceable": true
+      },
+      {
+        "id": "support",
+        "name": "Support technique",
+        "enabled": true,
+        "replaceable": true
+      }
+    ],
+    "taskbar_apps": [],
+    "desktop_icons": [],
+    "web_shortcuts": [],
+    "kiosk_restrictions": {
+      "lock_users_kcm": true,
+      "lock_network_kcm": true,
+      "lock_sddm_kcm": true,
+      "lock_updates_kcm": false,
+      "lock_wallpaper": true,
+      "lock_panels": true,
+      "disable_shell_access": false
+    },
+    "kde_access": {
+      "kcm_lookandfeel": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_colors": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_wallpaper": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_panels": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_screenlocker": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_kwallet": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_networkmanagement": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_bluetooth": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_users": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_sddm": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_updates": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_powerdevil": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_clock": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      },
+      "kcm_kscreen": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_pulseaudio": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_printer_manager": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "kcm_keyboard_mouse": {
+        "eleve": true,
+        "enseignant": true,
+        "viesco": true,
+        "technicien": true
+      },
+      "action_shell_access": {
+        "eleve": false,
+        "enseignant": true,
+        "viesco": false,
+        "technicien": true
+      },
+      "action_discover": {
+        "eleve": false,
+        "enseignant": false,
+        "viesco": false,
+        "technicien": true
+      }
+    },
+    "updated_at": null
+  },
+  "themes_catalog": [
+    {
+      "id": "lyux-ocean",
+      "name": "LyuX Océan (Défaut)",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#0284c7",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "lyux-dark",
+      "name": "LyuX Sombre",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#0f172a",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "lyux-light",
+      "name": "LyuX Clair",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#e2e8f0",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.Orchis",
+      "name": "Orchis KDE (Clair)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#3b82f6",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.Orchis-dark",
+      "name": "Orchis KDE (Sombre)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#1e293b",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.WhiteSur",
+      "name": "WhiteSur (Style macOS Clair)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#f8fafc",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "com.github.vinceliuice.WhiteSur-dark",
+      "name": "WhiteSur (Style macOS Sombre)",
+      "kind": "desktop",
+      "source": "Intégré ISO",
+      "swatch": "#111827",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "org.kde.breeze.desktop",
+      "name": "KDE Breeze",
+      "kind": "desktop",
+      "source": "Intégré",
+      "swatch": "#1d99f3",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "lyux-sddm",
+      "name": "LyuX SDDM (Défaut)",
+      "kind": "login",
+      "source": "Intégré",
+      "swatch": "#0369a1",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "breeze",
+      "name": "KDE Breeze (SDDM)",
+      "kind": "login",
+      "source": "Intégré",
+      "swatch": "#1d99f3",
+      "allowed_for_users": true,
+      "builtin": true
+    },
+    {
+      "id": "elarun",
+      "name": "Elarun (SDDM)",
+      "kind": "login",
+      "source": "Intégré",
+      "swatch": "#334155",
+      "allowed_for_users": true,
+      "builtin": true
+    }
+  ],
+  "user_preferences": {
+    "lucas.martin": {
+      "desktop_theme": "bigsur-like"
+    }
+  }
+}

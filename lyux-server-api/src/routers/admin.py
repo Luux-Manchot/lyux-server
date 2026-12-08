@@ -42,6 +42,7 @@ from profiles import (
     APPROVED_PACKAGES,
     APPROVED_THEMES,
     APPROVED_THEME_IDS,
+    APPROVED_THEME_IDS_BY_KIND,
     DEFAULT_KDE_ACCESS,
     DEFAULT_KIOSK_RESTRICTIONS,
     DEFAULT_LOGIN_THEMES,
@@ -1251,6 +1252,17 @@ class ProfileUpsertPayload(BaseModel):
     kiosk_locked: bool = False
     packages: List[str] = []
     desktop_theme: str = "lyux-ocean"
+    desktop_theme_policy: str = "choice"
+    login_theme: str = "lyux-sddm"
+    login_theme_policy: str = "locked"
+    lock_theme: str = "lyux-lock-default"
+    lock_policy: str = "locked"
+    desktop_defaults: Dict[str, Any] = {}
+    defaults_version: int = 1
+
+
+class UserPreferencesPayload(BaseModel):
+    desktop_theme: Optional[str] = None
 
 
 class ProfileAssignPayload(BaseModel):
@@ -1723,8 +1735,19 @@ def upsert_profile(req: ProfileUpsertPayload, authorization: Optional[str] = Hea
     pid = req.id.strip().lower()
     if not pid:
         raise HTTPException(status_code=400, detail="Identifiant de profil requis.")
-    if req.desktop_theme not in APPROVED_THEME_IDS:
-        raise HTTPException(status_code=400, detail="Thème non approuvé dans le catalogue signé.")
+    if req.desktop_theme not in APPROVED_THEME_IDS_BY_KIND["desktop"]:
+        raise HTTPException(status_code=400, detail="Thème de bureau hors catalogue approuvé.")
+    if req.login_theme not in APPROVED_THEME_IDS_BY_KIND["sddm"]:
+        raise HTTPException(status_code=400, detail="Thème de connexion hors catalogue approuvé.")
+    if req.lock_theme not in APPROVED_THEME_IDS_BY_KIND["lock"]:
+        raise HTTPException(status_code=400, detail="Thème de verrouillage hors catalogue approuvé.")
+    for pol_name, pol_val in (
+        ("desktop_theme_policy", req.desktop_theme_policy),
+        ("login_theme_policy", req.login_theme_policy),
+        ("lock_policy", req.lock_policy),
+    ):
+        if pol_val not in ("locked", "choice"):
+            raise HTTPException(status_code=400, detail=f"Politique invalide pour {pol_name}.")
     invalid_pkgs = [p for p in req.packages if p not in APPROVED_PACKAGES]
     if invalid_pkgs:
         raise HTTPException(status_code=400, detail=f"Paquets non approuvés : {', '.join(invalid_pkgs)}")
@@ -1737,6 +1760,13 @@ def upsert_profile(req: ProfileUpsertPayload, authorization: Optional[str] = Hea
         "kiosk_locked": req.kiosk_locked,
         "packages": list(dict.fromkeys(req.packages)),
         "desktop_theme": req.desktop_theme,
+        "desktop_theme_policy": req.desktop_theme_policy,
+        "login_theme": req.login_theme,
+        "login_theme_policy": req.login_theme_policy,
+        "lock_theme": req.lock_theme,
+        "lock_policy": req.lock_policy,
+        "desktop_defaults": dict(req.desktop_defaults or {}),
+        "defaults_version": max(1, int(req.defaults_version or 1)),
     }
     record_profile_audit(
         _STATE,
@@ -1904,6 +1934,32 @@ def resolve_profile_endpoint(
         groups=group_list,
         hostname=hostname,
     )
+
+
+@router.get("/users/{username}/preferences")
+def get_user_preferences(username: str):
+    key = username.strip().lower()
+    prefs = _STATE.get("user_preferences", {}).get(key, {})
+    return {
+        "username": key,
+        "preferences": prefs,
+        "approved_themes": [t for t in APPROVED_THEMES if t.get("kind") == "desktop"],
+    }
+
+
+@router.put("/users/{username}/preferences")
+def set_user_preferences(username: str, req: UserPreferencesPayload):
+    key = username.strip().lower()
+    resolved = resolve_effective_profile(_STATE, username=key)
+    if resolved.get("desktop_theme_policy", "choice") == "locked":
+        raise HTTPException(status_code=403, detail="Le thème est imposé par l'administration.")
+    if req.desktop_theme and req.desktop_theme not in APPROVED_THEME_IDS_BY_KIND["desktop"]:
+        raise HTTPException(status_code=400, detail="Thème hors catalogue approuvé.")
+    _STATE.setdefault("user_preferences", {}).setdefault(key, {})
+    if req.desktop_theme:
+        _STATE["user_preferences"][key]["desktop_theme"] = req.desktop_theme
+    _save_state(_STATE)
+    return {"success": True, "preferences": _STATE["user_preferences"][key]}
 
 
 @router.put("/users/{username}")

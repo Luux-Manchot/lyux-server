@@ -26,17 +26,27 @@ RESOLUTION_LAYERS: List[str] = [
 ]
 
 APPROVED_THEMES: List[Dict[str, str]] = [
-    {"id": "lyux-ocean", "name": "LyuX Océan (Défaut)"},
-    {"id": "lyux-dark", "name": "LyuX Sombre"},
-    {"id": "lyux-light", "name": "LyuX Clair"},
-    {"id": "com.github.vinceliuice.Orchis", "name": "Orchis KDE (Clair)"},
-    {"id": "com.github.vinceliuice.Orchis-dark", "name": "Orchis KDE (Sombre)"},
-    {"id": "com.github.vinceliuice.WhiteSur", "name": "WhiteSur (Style macOS Clair)"},
-    {"id": "com.github.vinceliuice.WhiteSur-dark", "name": "WhiteSur (Style macOS Sombre)"},
-    {"id": "org.kde.breeze.desktop", "name": "KDE Breeze"},
+    {"id": "lyux-ocean", "kind": "desktop", "name": "LyuX Océan (Défaut)"},
+    {"id": "lyux-dark", "kind": "desktop", "name": "LyuX Sombre"},
+    {"id": "lyux-light", "kind": "desktop", "name": "LyuX Clair"},
+    {"id": "bigsur-like", "kind": "desktop", "name": "Style Big Sur"},
+    {"id": "com.github.vinceliuice.Orchis", "kind": "desktop", "name": "Orchis KDE (Clair)"},
+    {"id": "com.github.vinceliuice.Orchis-dark", "kind": "desktop", "name": "Orchis KDE (Sombre)"},
+    {"id": "com.github.vinceliuice.WhiteSur", "kind": "desktop", "name": "WhiteSur (Style macOS Clair)"},
+    {"id": "com.github.vinceliuice.WhiteSur-dark", "kind": "desktop", "name": "WhiteSur (Style macOS Sombre)"},
+    {"id": "org.kde.breeze.desktop", "kind": "desktop", "name": "KDE Breeze"},
+    {"id": "lyux-sddm", "kind": "sddm", "name": "SDDM LyuX"},
+    {"id": "breeze", "kind": "sddm", "name": "KDE Breeze (SDDM)"},
+    {"id": "elarun", "kind": "sddm", "name": "Elarun (SDDM)"},
+    {"id": "lyux-lock-default", "kind": "lock", "name": "Verrouillage LyuX"},
 ]
 
 APPROVED_THEME_IDS = {t["id"] for t in APPROVED_THEMES}
+APPROVED_THEME_IDS_BY_KIND: Dict[str, set] = {
+    "sddm": {t["id"] for t in APPROVED_THEMES if t["kind"] == "sddm"},
+    "lock": {t["id"] for t in APPROVED_THEMES if t["kind"] == "lock"},
+    "desktop": {t["id"] for t in APPROVED_THEMES if t["kind"] == "desktop"},
+}
 
 APPROVED_PACKAGES: List[str] = [
     "firefox-esr",
@@ -70,6 +80,18 @@ DEFAULT_PROFILES: Dict[str, Dict[str, Any]] = {
         "kiosk_locked": False,
         "packages": ["firefox-esr", "libreoffice", "vlc"],
         "desktop_theme": "lyux-ocean",
+        "desktop_theme_policy": "choice",
+        "login_theme": "lyux-sddm",
+        "login_theme_policy": "locked",
+        "lock_theme": "lyux-lock-default",
+        "lock_policy": "locked",
+        "desktop_defaults": {
+            "taskbar_position": "bottom",
+            "taskbar_apps": ["firefox-esr", "dolphin", "konsole"],
+            "desktop_icons": ["firefox-esr", "trash"],
+            "web_shortcuts": [],
+        },
+        "defaults_version": 1,
     },
     "eleve": {
         "id": "eleve",
@@ -79,6 +101,18 @@ DEFAULT_PROFILES: Dict[str, Dict[str, Any]] = {
         "kiosk_locked": True,
         "packages": ["thonny", "geogebra"],
         "desktop_theme": "lyux-ocean",
+        "desktop_theme_policy": "choice",
+        "login_theme": "lyux-sddm",
+        "login_theme_policy": "locked",
+        "lock_theme": "lyux-lock-default",
+        "lock_policy": "locked",
+        "desktop_defaults": {
+            "taskbar_position": "bottom",
+            "taskbar_apps": ["firefox-esr", "dolphin", "konsole"],
+            "desktop_icons": ["mon-ent", "firefox-esr", "trash"],
+            "web_shortcuts": [{"name": "Mon ENT", "url": "https://monlycee.net"}],
+        },
+        "defaults_version": 1,
     },
     "enseignant": {
         "id": "enseignant",
@@ -246,6 +280,13 @@ def resolve_effective_profile(
     merged_packages: List[str] = []
     kiosk_locked = False
     desktop_theme = "lyux-ocean"
+    desktop_theme_policy = "choice"
+    login_theme = "lyux-sddm"
+    login_theme_policy = "locked"
+    lock_theme = "lyux-lock-default"
+    lock_policy = "locked"
+    desktop_defaults: Dict[str, Any] = {}
+    defaults_version = 1
     primary_profile = matched_ids[-1] if matched_ids else "global-socle"
 
     for pid in matched_ids:
@@ -257,6 +298,25 @@ def resolve_effective_profile(
             kiosk_locked = bool(prof["kiosk_locked"])
         if prof.get("desktop_theme"):
             desktop_theme = prof["desktop_theme"]
+        if prof.get("desktop_theme_policy") in ("locked", "choice"):
+            desktop_theme_policy = prof["desktop_theme_policy"]
+        if prof.get("login_theme"):
+            login_theme = prof["login_theme"]
+        if prof.get("login_theme_policy") in ("locked", "choice"):
+            login_theme_policy = prof["login_theme_policy"]
+        if prof.get("lock_theme"):
+            lock_theme = prof["lock_theme"]
+        if prof.get("lock_policy") in ("locked", "choice"):
+            lock_policy = prof["lock_policy"]
+        if prof.get("defaults_version") is not None:
+            defaults_version = max(defaults_version, int(prof.get("defaults_version", 1)))
+        for k, v in (prof.get("desktop_defaults") or {}).items():
+            desktop_defaults[k] = v
+
+    if norm_user and desktop_theme_policy != "locked" and not kiosk_locked:
+        user_pref_theme = (state.get("user_preferences", {}).get(norm_user, {}) or {}).get("desktop_theme")
+        if user_pref_theme and user_pref_theme in APPROVED_THEME_IDS_BY_KIND["desktop"]:
+            desktop_theme = user_pref_theme
 
     return {
         "primary_profile": primary_profile,
@@ -265,6 +325,13 @@ def resolve_effective_profile(
         "packages": merged_packages,
         "kiosk_locked": kiosk_locked,
         "desktop_theme": desktop_theme,
+        "desktop_theme_policy": desktop_theme_policy,
+        "login_theme": login_theme,
+        "login_theme_policy": login_theme_policy,
+        "lock_theme": lock_theme,
+        "lock_policy": lock_policy,
+        "desktop_defaults": desktop_defaults,
+        "defaults_version": defaults_version,
         "location_independent": True,
     }
 

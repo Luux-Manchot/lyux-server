@@ -55,7 +55,7 @@ from state import (
     CLIENT_PROFILE_REPORTS, CLIENT_STORAGE_REPORTS, CLIENT_VERSIONS,
     INVENTORY_FLEET, RECENT_TICKETS, RELEASE_REGISTRY, ROOM_CATALOG,
     SYSTEM_SETTINGS, _load_admin_state, _save_admin_state,
-    is_fresh_install, machine_record_to_dict,
+    is_fresh_install, machine_record_to_dict, save_settings,
 )
 
 router = APIRouter(tags=["settings"])
@@ -72,6 +72,7 @@ def get_settings():
 def update_settings(req: UpdateSettingsRequest):
     if req.enrollment_enabled is not None:
         SYSTEM_SETTINGS["enrollment_enabled"] = req.enrollment_enabled
+    save_settings(SYSTEM_SETTINGS)
     return {"success": True, "settings": SYSTEM_SETTINGS}
 
 @router.get("/api/v1/system/settings")
@@ -85,6 +86,7 @@ def update_system_settings(settings_data: Dict[str, Any]):
     for k, v in settings_data.items():
         if k in SYSTEM_SETTINGS:
             SYSTEM_SETTINGS[k] = v
+    save_settings(SYSTEM_SETTINGS)
     return {"success": True, "settings": SYSTEM_SETTINGS}
 
 @router.get("/api/v1/system/updates/check")

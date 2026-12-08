@@ -180,21 +180,9 @@ if is_fresh_install():
     BUILDINGS_CATALOG.clear()
     ROOM_CATALOG.clear()
 
-SYSTEM_SETTINGS = {
-    "enrollment_enabled": True,
-    "lyux_version": "1.0.0",
-    "lyux_build": "20261122",
-    "github_repo": "FlowCreativeStudio/OperationManchot",
-    "github_branch": "main",
-    "last_update_check": "2026-11-22T13:00:00Z",
-    "update_available": False,
-    "latest_version": "1.0.0",
-    "auto_update_clients": True,
-    "apt_cache_enabled": True,
-    "nas_sync_enabled": True,
-    "nas_share_path": "/srv/samba/homes",
-    "desktop_profile_enabled": True,
-}
+from system_settings import load_settings, save_settings  # noqa: F401
+
+SYSTEM_SETTINGS = load_settings()
 
 CLIENT_VERSIONS: Dict[str, Dict[str, Any]] = {
     "LyuX-C14-PC01": {
