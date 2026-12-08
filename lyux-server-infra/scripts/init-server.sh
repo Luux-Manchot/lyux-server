@@ -4,6 +4,16 @@
 # ==============================================================================
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SKIP_APT="${LYUX_SKIP_APT:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --no-apt|--skip-apt)
+            SKIP_APT=1
+            ;;
+    esac
+done
+
 echo "======================================================="
 echo "🐧 Initialisation du Serveur Central LyuX (Opération Manchot)"
 echo "======================================================="
@@ -14,36 +24,39 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
-# 1. Mise à jour de l'OS
-echo "📦 1. Mise à jour des paquets système..."
-apt update && apt upgrade -y
+# 1-2. Mise à jour de l'OS et installation des paquets essentiels (sauf --no-apt)
+if [ "$SKIP_APT" != "1" ]; then
+    echo "📦 1. Mise à jour des paquets système..."
+    apt update && apt upgrade -y
 
-# 2. Installation des paquets essentiels
-echo "📦 2. Installation des paquets prérequis..."
-apt install -y \
-    curl \
-    wget \
-    git \
-    cockpit \
-    cockpit-storaged \
-    cockpit-networkmanager \
-    cockpit-packagekit \
-    samba \
-    samba-common-bin \
-    acl \
-    quota \
-    slapd \
-    ldap-utils \
-    libnss-ldapd \
-    libpam-ldapd \
-    nfs-kernel-server \
-    ufw \
-    rsync \
-    jq \
-    python3 \
-    python3-pip \
-    python3-ldap \
-    dnsmasq
+    echo "📦 2. Installation des paquets prérequis..."
+    apt install -y \
+        curl \
+        wget \
+        git \
+        cockpit \
+        cockpit-storaged \
+        cockpit-networkmanager \
+        cockpit-packagekit \
+        samba \
+        samba-common-bin \
+        acl \
+        quota \
+        slapd \
+        ldap-utils \
+        libnss-ldapd \
+        libpam-ldapd \
+        nfs-kernel-server \
+        ufw \
+        rsync \
+        jq \
+        python3 \
+        python3-pip \
+        python3-ldap \
+        dnsmasq
+else
+    echo "📦 1-2. Installation APT ignorée (--no-apt)."
+fi
 
 # 3. Création des arborescences de stockage partagé
 echo "📁 3. Création des dossiers de stockage réseau..."
@@ -171,7 +184,15 @@ fi
 # 12. Démarrage de la stack Docker Compose et configuration LAM
 echo "🐳 12. Démarrage des conteneurs d'infrastructure..."
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    (cd "${SCRIPT_DIR}/.." && docker compose up -d) || echo "⚠️ Avertissement lors du lancement de docker compose"
+    (
+        cd "${SCRIPT_DIR}/.."
+        if [ -f "docker-compose.ghcr.yml" ]; then
+            docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull || true
+            docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --remove-orphans
+        else
+            docker compose up -d --build --remove-orphans
+        fi
+    ) || echo "⚠️ Avertissement lors du lancement de docker compose"
 fi
 
 echo "🐧 13. Configuration et vérification du profil LDAP Account Manager (LAM)..."
