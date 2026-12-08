@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LyuX Hub — Conteneur d'administration</title>
+    <title>LyuX Hub — Portail des services</title>
     <style>
         :root {
             --lyux-bg: #f0f2f5;
@@ -46,32 +46,46 @@
 <body>
     <main>
         <h1>LyuX Hub</h1>
-        <p class="subtitle">Interface d'administration LyuX servie par le conteneur <code>lyux-hub</code>.</p>
+        <p class="subtitle">Portail d'entrée des services du serveur LyuX.</p>
 
         <div class="grid">
-            <a class="card" href="/lyux/">
-                <strong>Établissement</strong>
-                <span>Classes, utilisateurs, rollover et paramètres d'enrôlement.</span>
+            <a class="card" data-scheme="http" data-port="8087" href="#">
+                <strong>Administration LyuX</strong>
+                <span>Panneau unique : parc, profils, utilisateurs, logiciels et paramètres.</span>
             </a>
-            <a class="card" href="/parc/">
-                <strong>Parc &amp; Salles</strong>
-                <span>Bâtiments, salles, machines, enrôlement et réveil réseau.</span>
+            <a class="card" data-scheme="http" data-port="8082" href="#">
+                <strong>LAM</strong>
+                <span>Administration de l'annuaire Samba-AD / LDAP.</span>
             </a>
-            <a class="card" href="/discover/">
-                <strong>Discover</strong>
-                <span>Catalogue et déploiement des applications disciplinaires.</span>
+            <a class="card" data-scheme="http" data-port="8085" href="#">
+                <strong>GLPI</strong>
+                <span>Inventaire du parc et tickets d'assistance.</span>
             </a>
-            <a class="card" href="/users/">
-                <strong>Comptes &amp; Scolarité <small>(hérité)</small></strong>
-                <span>Module historique, encore incomplet : privilégier LAM et Cockpit natif.</span>
+            <a class="card" data-scheme="http" data-port="3001" href="#">
+                <strong>Supervision</strong>
+                <span>Uptime Kuma : disponibilité des services et des machines.</span>
+            </a>
+            <a class="card" href="/docs/">
+                <strong>API LyuX</strong>
+                <span>Documentation OpenAPI du serveur (proxy <code>/docs/</code>).</span>
             </a>
         </div>
 
         <footer>
             L'administration système (disques, réseau, services, firewall) reste assurée par
-            Cockpit natif sur le port <code>9090</code>. Documentation :
+            Cockpit natif sur <a data-scheme="https" data-port="9090" href="#">le port <code>9090</code></a>.
+            Documentation :
             <a href="https://github.com/Luux-Manchot/lyux-server/blob/main/docs/admin-panel-docker.md">admin-panel-docker.md</a>.
         </footer>
     </main>
+    <script>
+        // Les services sont exposés sur des ports distincts du même hôte : on
+        // construit les URL depuis le nom d'hôte courant pour rester valables
+        // en accès direct (IP:port) comme derrière un reverse proxy.
+        for (const el of document.querySelectorAll("[data-port]")) {
+            const scheme = el.dataset.scheme || location.protocol.replace(":", "");
+            el.href = `${scheme}://${location.hostname}:${el.dataset.port}/`;
+        }
+    </script>
 </body>
 </html>
