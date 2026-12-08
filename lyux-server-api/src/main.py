@@ -27,7 +27,7 @@ from state import (
     INVENTORY_FLEET, RECENT_TICKETS, RELEASE_REGISTRY, ROOM_CATALOG,
     SYSTEM_SETTINGS, is_fresh_install, machine_record_to_dict,
 )
-from routers import apps, auth, classes, client, control, parc, reports, rollover, sessions, settings as settings_router, users
+from routers import apps, auth, classes, client, control, parc, reports, rollover, settings as settings_router, users
 from routers.admin import router as admin_router
 
 app = FastAPI(
@@ -201,7 +201,6 @@ for _r in (
     control.router,
     apps.router,
     client.router,
-    sessions.router,
     reports.router,
 ):
     app.include_router(_r)

@@ -102,6 +102,7 @@ class SignedAptRepository:
         dist_dir.mkdir(parents=True, exist_ok=True)
 
         pilot_deb = pool_dir / "lyux-profile-standard_1.0.0_all.deb"
+        pilot_created = False
         if not pilot_deb.exists():
             deb_bytes = build_deb_package(
                 package_name="lyux-profile-standard",
@@ -120,8 +121,19 @@ class SignedAptRepository:
                 },
             )
             pilot_deb.write_bytes(deb_bytes)
+            pilot_created = True
 
-        self.rebuild_index()
+        # Ne régénère l'index que s'il manque : un simple import de l'application
+        # ne doit jamais réécrire des fichiers suivis par git (Release, signature...).
+        dist_root = self.repo_dir / "dists" / self.suite
+        index_files = (
+            dist_root / "Release",
+            dist_root / "Release.ed25519",
+            dist_dir / "Packages",
+            dist_dir / "Packages.gz",
+        )
+        if pilot_created or not all(path.exists() for path in index_files):
+            self.rebuild_index()
 
     def publish_deb(self, filename: str, deb_bytes: bytes) -> Dict[str, Any]:
         safe_name = os.path.basename(filename)
@@ -165,7 +177,9 @@ class SignedAptRepository:
             )
 
         packages_txt = "\n".join(stanzas).encode("utf-8")
-        packages_gz = gzip.compress(packages_txt)
+        # mtime=0 rend l'archive reproductible (sans horodatage courant),
+        # sinon Release et sa signature changent à chaque régénération.
+        packages_gz = gzip.compress(packages_txt, mtime=0)
         (bin_dir / "Packages").write_bytes(packages_txt)
         (bin_dir / "Packages.gz").write_bytes(packages_gz)
 
