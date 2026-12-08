@@ -143,7 +143,6 @@ def test_p3_33_no_hardcoded_lab_passwords_in_infra_scripts_or_csv():
     assert "secrets.token_urlsafe" in csv_import
 
     csv_txt = (REPO_ROOT / "lyux-server-infra" / "configs" / "utilisateurs-test.csv").read_text(encoding="utf-8")
-    cockpit_html = (REPO_ROOT / "apps" / "cockpit" / "lyux" / "index.html").read_text(encoding="utf-8")
     users_state = (REPO_ROOT / "lyux-server-api" / "data" / "users_state.json").read_text(encoding="utf-8")
     main_py = (API_SRC / "main.py").read_text(encoding="utf-8")
 
@@ -163,6 +162,5 @@ def test_p3_33_no_hardcoded_lab_passwords_in_infra_scripts_or_csv():
     )
     for pw in forbidden_pwds:
         assert pw not in csv_txt
-        assert pw not in cockpit_html
         assert pw not in users_state
         assert pw not in main_py

@@ -4,7 +4,7 @@ import { api } from '../../../api/client.js'
 
 const QUICK_COMMANDS = [
   { label: 'Uptime', cmd: 'uptime' },
-  { label: 'Sync NSS / paquets', cmd: 'sudo /usr/bin/python3 /opt/lyux/apps/enrollment/src/nss_user_sync.py' },
+  { label: 'Purge cache SSSD', cmd: 'sudo /usr/sbin/sss_cache -E' },
   { label: 'APT Update', cmd: 'sudo /usr/bin/apt-get update' },
   { label: 'Redémarrer', cmd: 'sudo /sbin/reboot' },
   { label: 'Éteindre', cmd: 'sudo /sbin/shutdown -h now' },

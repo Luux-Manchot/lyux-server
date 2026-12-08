@@ -232,7 +232,7 @@ def _fetch_latest_kde_version() -> tuple[str, str]:
 
 def _fetch_latest_lyux_version() -> tuple[str, str]:
     local_ver = ""
-    pool_dir = Path(__file__).resolve().parent.parent / "data" / "apt-repo" / "pool" / "main"
+    pool_dir = APT_REPOSITORY.repo_dir / "pool" / "main"
     if pool_dir.exists():
         debs = sorted(pool_dir.glob("lyux-desktop-core_*_all.deb"))
         if debs:
@@ -284,7 +284,7 @@ def _lyux_deb_available(version: str) -> bool:
     ver = (version or "").strip()
     if not ver:
         return False
-    pool_dir = Path(__file__).resolve().parent.parent / "data" / "apt-repo" / "pool" / "main"
+    pool_dir = APT_REPOSITORY.repo_dir / "pool" / "main"
     return (pool_dir / f"lyux-desktop-core_{ver}_all.deb").exists()
 
 

@@ -11,18 +11,48 @@ API_DIR = ROOT / "lyux-server" / "lyux-server-api" / "src"
 
 @pytest.fixture
 def isolated_api(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "keys").mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("LYUX_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("LYUX_KEYS_DIR", str(tmp_path / "keys"))
 
-    for mod_name in ("main", "admin_routes", "release_registry", "profile_trust"):
+    saved_modules = {
+        name: sys.modules.get(name)
+        for name in ("main", "admin_routes", "routers.admin", "state", "database", "orm_models", "release_registry", "profile_trust")
+    }
+    for mod_name in saved_modules:
         sys.modules.pop(mod_name, None)
 
     sys.path.insert(0, str(API_DIR))
-    spec = importlib.util.spec_from_file_location("main", str(API_DIR / "main.py"))
-    main_mod = importlib.util.module_from_spec(spec)
-    sys.modules["main"] = main_mod
-    spec.loader.exec_module(main_mod)
-    return main_mod, TestClient(main_mod.app)
+    import database
+    import orm_models
+    from security import hash_password
+    database.Base.metadata.create_all(bind=database.engine)
+    with database.SessionLocal() as db:
+        if db.get(orm_models.User, "lyux-admin") is None:
+            db.add(orm_models.User(
+                username="lyux-admin",
+                display_name="Administrateur LyuX",
+                role="admin",
+                roles=["admin"],
+                classe="Administration",
+                room="ALL",
+                status="active",
+                is_active=True,
+                is_supreme=True,
+                password_hash=hash_password("LyuxAdmin2026!"),
+            ))
+            db.commit()
+
+    import main as main_mod
+    try:
+        yield main_mod, TestClient(main_mod.app)
+    finally:
+        for name, mod in saved_modules.items():
+            if mod is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = mod
 
 
 def _admin_headers(client: TestClient) -> dict:

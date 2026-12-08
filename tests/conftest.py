@@ -1,11 +1,22 @@
 import sys
 import os
+import tempfile
+from pathlib import Path
 
+_PYTEST_TMP_DIR = Path(tempfile.mkdtemp(prefix="lyux_server_pytest_"))
+(_PYTEST_TMP_DIR / "data").mkdir(parents=True, exist_ok=True)
+(_PYTEST_TMP_DIR / "keys").mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("LYUX_AUTH_SECRET", "pytest-ephemeral-auth-secret-minimum-32-chars")
+os.environ.setdefault("LYUX_DATA_DIR", str(_PYTEST_TMP_DIR / "data"))
+os.environ.setdefault("LYUX_KEYS_DIR", str(_PYTEST_TMP_DIR / "keys"))
+os.environ.setdefault("LYUX_ADMIN_STATE", str(_PYTEST_TMP_DIR / "admin_state.json"))
+os.environ.setdefault("LYUX_SYSTEM_SETTINGS_FILE", str(_PYTEST_TMP_DIR / "system_settings.json"))
+os.environ.setdefault("LYUX_APPS_STATE_PATH", str(_PYTEST_TMP_DIR / "apps_state.json"))
+os.environ.setdefault("LYUX_APT_REPO_DIR", str(_PYTEST_TMP_DIR / "apt-repo"))
+os.environ.setdefault("LYUX_UPDATES_POLICY_FILE", str(_PYTEST_TMP_DIR / "updates_policy.json"))
 import csv
 import importlib.util
 import xml.etree.ElementTree as ET
-from pathlib import Path
 import pytest
 import yaml
 from fastapi.testclient import TestClient
@@ -18,25 +29,92 @@ def load_dynamic_module(name: str, path: Path):
     return module
 
 def _resolve_path(rel_path: str) -> Path:
-    p = ROOT_DIR / rel_path
-    if p.exists():
-        return p
-    # fallback to legacy projects prefix if applicable
-    p_leg = ROOT_DIR / "projects" / rel_path.split("/", 1)[-1]
-    return p if p.exists() else p_leg
+    return ROOT_DIR / rel_path
 
 @pytest.fixture(scope="session")
 def project_root() -> Path:
     return ROOT_DIR
 
+@pytest.fixture(scope="session", autouse=True)
+def _ensure_session_database():
+    api_src = str(_resolve_path("lyux-server/lyux-server-api/src"))
+    if api_src not in sys.path:
+        sys.path.insert(0, api_src)
+    import database
+    import orm_models  # noqa: F401
+    from security import hash_password
+    database.Base.metadata.create_all(bind=database.engine)
+    with database.SessionLocal() as db:
+        if db.query(orm_models.User).filter(orm_models.User.username == "lyux-admin").first() is None:
+            db.add(orm_models.User(
+                username="lyux-admin",
+                display_name="Administrateur LyuX",
+                role="admin",
+                roles=["admin"],
+                classe="Administration",
+                room="ALL",
+                status="active",
+                is_active=True,
+                is_supreme=True,
+                password_hash=hash_password("LyuxAdmin2026!"),
+            ))
+        for uname, dname, rname, cls in (
+            ("lucas.martin", "Lucas Martin", "eleve", "1G1"),
+            ("emma.bernard", "Emma Bernard", "eleve", "1G1"),
+            ("thomas.durand", "Thomas Durand", "enseignant", "Profs_Maths"),
+        ):
+            if db.query(orm_models.User).filter(orm_models.User.username == uname).first() is None:
+                db.add(orm_models.User(
+                    username=uname,
+                    display_name=dname,
+                    role=rname,
+                    roles=[rname],
+                    classe=cls,
+                    room="B204",
+                    status="active",
+                    is_active=True,
+                    password_hash=hash_password("TempTest2026!"),
+                ))
+        for mhost, bid, rid, mac, ip, mrole, is_prof in (
+            ("b204-pc01", "BAT-B", "B204", "08:00:27:00:01:01", "192.168.10.30", "eleve", False),
+            ("b204-pc02", "BAT-B", "B204", "08:00:27:00:01:02", "192.168.10.31", "eleve", False),
+            ("b204-prof", "BAT-B", "B204", "08:00:27:00:01:99", "192.168.10.39", "prof", True),
+            ("s102-pc01", "BAT-B", "S102", "08:00:27:00:02:01", "192.168.10.40", "eleve", False),
+            ("c14-pc01", "BAT-C", "C14", "08:00:27:00:03:01", "192.168.10.13", "eleve", False),
+        ):
+            if db.query(orm_models.Machine).filter(orm_models.Machine.hostname == mhost).first() is None:
+                db.add(orm_models.Machine(
+                    hostname=mhost,
+                    building_id=bid,
+                    room_id=rid,
+                    mac_address=mac,
+                    ip_address=ip,
+                    role=mrole,
+                    is_teacher_pc=is_prof,
+                    status="online",
+                ))
+        db.commit()
+
+
 @pytest.fixture(scope="session")
-def server_api_module():
-    api_path = _resolve_path("lyux-server/lyux-server-api/src/main.py")
-    return load_dynamic_module("e2e_server_api", api_path)
+def server_api_module(_ensure_session_database):
+    api_src = str(_resolve_path("lyux-server/lyux-server-api/src"))
+    if api_src not in sys.path:
+        sys.path.insert(0, api_src)
+    import main
+    return main
 
 @pytest.fixture(scope="session")
 def api_client(server_api_module):
     return TestClient(server_api_module.app)
+
+
+@pytest.fixture(scope="session")
+def auth_headers(server_api_module):
+    import time
+    import admin_routes
+    tok = admin_routes._sign_token({"sub": "lyux-admin", "roles": ["admin"], "exp": int(time.time()) + 7200})
+    return {"Authorization": f"Bearer {tok}"}
 
 @pytest.fixture(scope="session")
 def docker_compose_data() -> dict:
@@ -67,11 +145,7 @@ def test_users_csv() -> list:
 ROOT_DIR = Path(__file__).resolve().parents[2]
 
 def _dir(rel: str) -> Path:
-    p = ROOT_DIR / rel
-    if p.exists():
-        return p
-    p_leg = ROOT_DIR / "projects" / rel.split("/", 1)[-1]
-    return p if p.exists() else p_leg
+    return ROOT_DIR / rel
 
 SERVER_INFRA_DIR = _dir("lyux-server/lyux-server-infra")
 

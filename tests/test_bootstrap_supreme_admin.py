@@ -16,14 +16,14 @@ client = TestClient(server_main.app)
 
 
 @pytest.fixture(autouse=True)
-def sqlite_test_database():
+def sqlite_test_database(monkeypatch):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
-    admin_routes.SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    monkeypatch.setattr(admin_routes, "SessionLocal", sessionmaker(autocommit=False, autoflush=False, bind=engine))
 
     def override_get_db():
         with Session(engine) as session:

@@ -26,6 +26,7 @@ def sqlite_test_database(monkeypatch):
         poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
+    monkeypatch.setattr(admin_routes, "SessionLocal", sessionmaker(autocommit=False, autoflush=False, bind=engine))
     with Session(engine) as session:
         session.add(User(
             username="lyux-admin",

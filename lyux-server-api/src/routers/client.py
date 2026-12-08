@@ -79,7 +79,7 @@ class ClientStorageReport(BaseModel):
 
 @router.post("/api/v1/clients/storage-report")
 def post_client_storage_report(report: ClientStorageReport):
-    report_dict = report.dict()
+    report_dict = report.model_dump()
     if not report_dict.get("last_check"):
         report_dict["last_check"] = datetime.datetime.now().isoformat()
     CLIENT_STORAGE_REPORTS[report.hostname] = report_dict
@@ -109,7 +109,7 @@ class ClientProfileReportRequest(BaseModel):
 
 @router.post("/api/v1/client/profile-report")
 def post_client_profile_report(req: ClientProfileReportRequest):
-    record = req.dict()
+    record = req.model_dump()
     record["reported_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     CLIENT_PROFILE_REPORTS[req.client_id or req.hostname] = record
     if req.desktop_apps or req.installed_packages:

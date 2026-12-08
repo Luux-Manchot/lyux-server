@@ -18,6 +18,8 @@ def _load_server_main(tmp_path: Path, monkeypatch):
 
 def test_updates_policy_crud_and_apt_pinning(tmp_path: Path, monkeypatch):
     mod = _load_server_main(tmp_path, monkeypatch)
+    import routers.settings as rs
+    monkeypatch.setattr(rs, "_UPDATES_POLICY_PATH", tmp_path / "updates_policy.json")
     client = TestClient(mod.app)
 
     resp = client.get("/api/v1/updates/policy")
@@ -25,8 +27,12 @@ def test_updates_policy_crud_and_apt_pinning(tmp_path: Path, monkeypatch):
     data = resp.json()
     assert set(data["policy"].keys()) >= {"debian", "kde", "lyux", "auto_enforce"}
 
+    import time
+    import admin_routes
+    tok = admin_routes._sign_token({"sub": "lyux-admin", "roles": ["admin"], "exp": int(time.time()) + 3600})
     put_resp = client.put(
         "/api/v1/updates/policy",
+        headers={"Authorization": f"Bearer {tok}"},
         json={
             "debian": {"selected_version": "13.1"},
             "kde": {"selected_version": "6.3.4"},
@@ -42,8 +48,14 @@ def test_updates_policy_crud_and_apt_pinning(tmp_path: Path, monkeypatch):
 
     prefs = body["apt_preferences"]
     assert "Package: base-files\nPin: version 13.1*\nPin-Priority: 1001" in prefs
-    assert "Package: plasma-desktop\nPin: version 6.3.4*\nPin-Priority: 1001" in prefs
+    assert "Package: plasma-desktop plasma-workspace kwin-x11\nPin: version 6.3.4*\nPin-Priority: 1001" in prefs
     assert "Package: lyux-desktop-core\nPin: version 0.6.2*\nPin-Priority: 1001" in prefs
+
+    import routers.settings as rs
+    deb_dir = rs.APT_REPOSITORY.repo_dir / "pool" / "main"
+    deb_dir.mkdir(parents=True, exist_ok=True)
+    deb_file = deb_dir / "lyux-desktop-core_0.6.2_all.deb"
+    deb_file.write_bytes(b"deb")
 
     client_resp = client.get("/api/v1/client/updates/policy")
     assert client_resp.status_code == 200

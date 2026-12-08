@@ -13,19 +13,34 @@ API_DIR = ROOT / "lyux-server" / "lyux-server-api" / "src"
 
 @pytest.fixture
 def isolated_step4_api(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "keys").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "apt-repo").mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("LYUX_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("LYUX_KEYS_DIR", str(tmp_path / "keys"))
     monkeypatch.setenv("LYUX_APT_REPO_DIR", str(tmp_path / "apt-repo"))
 
-    for mod_name in ("main", "admin_routes", "release_registry", "profile_trust", "apt_repo"):
+    mod_names = (
+        "main", "admin_routes", "routers", "routers.admin", "routers.client",
+        "state", "database", "orm_models", "release_registry", "profile_trust", "apt_repo",
+    )
+    saved = {n: sys.modules.get(n) for n in mod_names}
+    for mod_name in mod_names:
         sys.modules.pop(mod_name, None)
 
     sys.path.insert(0, str(API_DIR))
-    spec = importlib.util.spec_from_file_location("main", str(API_DIR / "main.py"))
-    main_mod = importlib.util.module_from_spec(spec)
-    sys.modules["main"] = main_mod
-    spec.loader.exec_module(main_mod)
-    return main_mod, TestClient(main_mod.app)
+    import database
+    import orm_models  # noqa: F401
+    database.Base.metadata.create_all(bind=database.engine)
+    import main as main_mod
+    try:
+        yield main_mod, TestClient(main_mod.app)
+    finally:
+        for name, mod in saved.items():
+            if mod is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = mod
 
 
 def test_signed_apt_repo_serves_valid_deb_and_ed25519_release(isolated_step4_api):

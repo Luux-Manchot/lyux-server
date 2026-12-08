@@ -64,7 +64,15 @@ def test_json_import_dry_run_backup_hashing_and_idempotence(tmp_path):
 
     env = os.environ.copy()
     env["LYUX_DATA_DIR"] = str(data_dir)
-    _run([sys.executable, "-m", "alembic", "-c", str(ALEMBIC_INI), "upgrade", "head"], env)
+    import importlib.util as _ilu
+    if _ilu.find_spec("alembic") is not None:
+        _run([sys.executable, "-m", "alembic", "-c", str(ALEMBIC_INI), "upgrade", "head"], env)
+    else:
+        from database import Base
+        import orm_models  # noqa: F401
+        tmp_engine = create_engine(f"sqlite:///{(data_dir / 'lyux.db').as_posix()}")
+        Base.metadata.create_all(tmp_engine)
+        tmp_engine.dispose()
 
     dry_run = _run([sys.executable, str(IMPORT_SCRIPT), "--source-dir", str(source_dir)], env)
     dry_report = json.loads(dry_run.stdout)

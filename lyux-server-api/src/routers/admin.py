@@ -265,8 +265,8 @@ def _find_user(username: str, db: Session) -> Optional[Dict[str, Any]]:
 
 
 def _get_registry():
-    main_mod = _get_main_module()
-    return main_mod.RELEASE_REGISTRY
+    import state as state_mod
+    return state_mod.RELEASE_REGISTRY
 
 
 def _require_auth(authorization: Optional[str]) -> Dict[str, Any]:
@@ -375,7 +375,7 @@ def revoke_user_tokens(username: str) -> None:
     if not uname:
         return
     with _TOKEN_REVOCATION_LOCK:
-        _USER_TOKEN_MIN_IAT[uname] = time.time() + 1.0
+        _USER_TOKEN_MIN_IAT[uname] = time.time()
 
 
 def _verify_token(token: str) -> Optional[Dict[str, Any]]:
@@ -404,8 +404,8 @@ def _verify_token(token: str) -> Optional[Dict[str, Any]]:
 
 
 def _get_main_module():
-    import main as main_mod
-    return main_mod
+    import state as state_mod
+    return state_mod
 
 
 def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
@@ -571,14 +571,14 @@ def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload, db: Session = Dep
 
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     user_view = build_user_rbac_view(new_user, roles_catalog, matrix)
-    now = int(time.time())
+    now = time.time()
     token = _sign_token({
         "sub": new_user["username"],
         "role": user_view["effective_role"],
         "roles": user_view["roles"],
         "display_name": user_view["display_name"],
         "iat": now,
-        "exp": now + TOKEN_TTL_SECONDS,
+        "exp": int(now) + TOKEN_TTL_SECONDS,
     })
     return {
         "status": "created",
@@ -616,7 +616,7 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     roles_catalog, matrix = ensure_rbac_state(_STATE)
     user_view = build_user_rbac_view(_user_to_dict(matched), roles_catalog, matrix)
 
-    now = int(time.time())
+    now = time.time()
     token = _sign_token({
         "sub": matched.username,
         "jti": secrets.token_urlsafe(16),
@@ -624,7 +624,7 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
         "roles": user_view["roles"],
         "display_name": user_view["display_name"],
         "iat": now,
-        "exp": now + TOKEN_TTL_SECONDS,
+        "exp": int(now) + TOKEN_TTL_SECONDS,
     })
 
     return {

@@ -1,21 +1,26 @@
-import importlib.util
+import sys
+import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-API_MAIN_PATH = Path(__file__).resolve().parents[1] / "lyux-server-api" / "src" / "main.py"
-_spec = importlib.util.spec_from_file_location("lyux_server_api_main_apps_test", API_MAIN_PATH)
-server_main = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(server_main)
+API_SRC = Path(__file__).resolve().parents[1] / "lyux-server-api" / "src"
+if str(API_SRC) not in sys.path:
+    sys.path.insert(0, str(API_SRC))
+
+import main as server_main
+import admin_routes
 
 
 def test_apps_catalog_role_authorization_and_persistence(tmp_path, monkeypatch):
     state_file = tmp_path / "apps_state.json"
     monkeypatch.setenv("LYUX_APPS_STATE_PATH", str(state_file))
     client = TestClient(server_main.app)
+    tok = admin_routes._sign_token({"sub": "lyux-admin", "roles": ["admin"], "exp": int(time.time()) + 3600})
 
     res = client.post(
         "/api/v1/apps",
+        headers={"Authorization": f"Bearer {tok}"},
         json={
             "name": "Ghidra Lab",
             "package": "ghidra-lab",

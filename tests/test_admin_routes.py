@@ -77,8 +77,13 @@ def test_setup_get_and_save():
     assert res.status_code == 200
     assert "school_name" in res.json()
 
+    tok = client.post(
+        "/api/v1/auth/login",
+        json={"username": "lyux-admin", "password": "LyuxAdmin2026!"},
+    ).json()["access_token"]
     save = client.post(
         "/api/v1/setup",
+        headers={"Authorization": f"Bearer {tok}"},
         json={
             "school_name": "Lycée Jean Moulin",
             "uai_code": "0690001A",

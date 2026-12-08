@@ -22,9 +22,10 @@ from sqlalchemy.orm import Session
 
 from config import settings
 from state import (
-    APPS_CATALOG, BUILDINGS_CATALOG, CLASSES_CATALOG, CLIENT_STORAGE_REPORTS,
-    CLIENT_VERSIONS, INVENTORY_FLEET, RECENT_TICKETS, ROOM_CATALOG, SYSTEM_SETTINGS,
-    is_fresh_install, machine_record_to_dict,
+    APT_REPOSITORY, APPS_CATALOG, BUILDINGS_CATALOG, CLASSES_CATALOG,
+    CLIENT_PROFILE_REPORTS, CLIENT_STORAGE_REPORTS, CLIENT_VERSIONS,
+    INVENTORY_FLEET, RECENT_TICKETS, RELEASE_REGISTRY, ROOM_CATALOG,
+    SYSTEM_SETTINGS, is_fresh_install, machine_record_to_dict,
 )
 from routers import apps, auth, classes, client, control, parc, reports, rollover, sessions, settings as settings_router, users
 from routers.admin import router as admin_router
@@ -43,6 +44,7 @@ _PUBLIC_EXACT_PATHS = frozenset({
     "/redoc",
     "/api/v1/auth/login",
     "/api/v1/auth/logout",
+    "/api/v1/bootstrap/supreme-admin",
     "/api/v1/enroll/roles",
     "/api/v1/enroll/check-hostname",
     "/api/v1/enroll/client-enroll",

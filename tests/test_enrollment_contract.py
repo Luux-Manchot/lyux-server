@@ -118,7 +118,11 @@ def test_client_enroll_idempotence_and_status_lookup():
 
 
 def test_legacy_otp_enrollment_persists_machine_and_consumes_code():
-    generated = client.post("/api/v1/enroll/generate-otp", json={
+    import time
+    import admin_routes
+    tok = admin_routes._sign_token({"sub": "lyux-admin", "roles": ["admin"], "exp": int(time.time()) + 3600})
+    headers = {"Authorization": f"Bearer {tok}"}
+    generated = client.post("/api/v1/enroll/generate-otp", headers=headers, json={
         "admin_user": "admin",
         "room_id": "C14",
         "validity_minutes": 10,
@@ -147,7 +151,11 @@ def test_legacy_otp_enrollment_persists_machine_and_consumes_code():
 
 
 def test_ticket_route_persists_valid_user_and_machine_references():
-    user_response = client.post("/api/v1/users/create", json={
+    import time
+    import admin_routes
+    tok = admin_routes._sign_token({"sub": "lyux-admin", "roles": ["admin"], "exp": int(time.time()) + 3600})
+    headers = {"Authorization": f"Bearer {tok}"}
+    user_response = client.post("/api/v1/users/create", headers=headers, json={
         "username": "ticket.author",
         "first_name": "Ticket",
         "last_name": "Author",
@@ -156,7 +164,7 @@ def test_ticket_route_persists_valid_user_and_machine_references():
     })
     assert user_response.status_code == 200, user_response.text
 
-    machine_response = client.post("/api/v1/parc/enroll", json={
+    machine_response = client.post("/api/v1/parc/enroll", headers=headers, json={
         "hostname": "ticket-pc-01",
         "building_id": "BAT-C",
         "room_id": "C14",
