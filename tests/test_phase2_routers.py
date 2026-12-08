@@ -24,8 +24,20 @@ def test_system_settings_defined_once():
     assert len(defs) == 1, f"SYSTEM_SETTINGS doit être défini 1 fois, trouvé : {defs}"
 
 
+def _registered_paths(app):
+    """Chemins effectivement servis par l'application.
+
+    On passe par le schéma OpenAPI plutôt que par ``app.routes`` : depuis
+    FastAPI 0.165, ``include_router()`` nimbrique les routeurs dans des objets
+    ``_IncludedRouter`` (avec les préfixes appliqués dynamiquement), alors que
+    les versions précédentes aplatissaient ``app.routes``. Le schéma OpenAPI
+    expose dans les deux cas les chemins finaux réellement servis.
+    """
+    return set(app.openapi().get("paths", {}))
+
+
 def test_wol_contract_and_admin_ui_routes(api_client):
-    routes = {getattr(r, "path", "") for r in api_client.app.routes}
+    routes = _registered_paths(api_client.app)
     assert "/api/v1/parc/status" in routes
     assert "/api/v1/control/wake" in routes
     assert not COCKPIT_DIR.exists(), "apps/cockpit doit être supprimé"
