@@ -93,8 +93,28 @@ def load_directory_settings() -> DirectorySettings:
             "LYUX_LDAP_CA_CERT", "/usr/local/share/ca-certificates/lyux/lyux-ca.crt"
         ).strip(),
         tls_validate=os.getenv("LYUX_LDAP_TLS_VALIDATE", "require").strip().lower(),
-        timeout=float(os.getenv("LYUX_LDAP_TIMEOUT", "5") or 5),
+        timeout=_parse_timeout(os.getenv("LYUX_LDAP_TIMEOUT")),
     )
+
+
+def _parse_timeout(raw: Optional[str]) -> float:
+    """Convertit ``LYUX_LDAP_TIMEOUT`` — une valeur invalide est un echec ferme.
+
+    Une exception ``ValueError`` laitee ici remonterait telle quelle jusqu'a
+    FastAPI et produirait un 500 au lieu d'un 503.
+    """
+    value = (raw or "").strip() or "5"
+    try:
+        timeout = float(value)
+    except ValueError as exc:
+        raise DirectoryUnavailable(
+            f"LYUX_LDAP_TIMEOUT invalide : {value!r} (un nombre de secondes attendu)."
+        ) from exc
+    if timeout <= 0:
+        raise DirectoryUnavailable(
+            f"LYUX_LDAP_TIMEOUT invalide : {value!r} (doit etre > 0)."
+        )
+    return timeout
 
 
 def authenticate(
@@ -128,14 +148,21 @@ def authenticate(
             "du conteneur lyux-api."
         ) from exc
 
-    tls = _build_tls(cfg)
-    server = Server(
-        cfg.uri,
-        use_ssl=cfg.uri.lower().startswith("ldaps"),
-        tls=tls,
-        connect_timeout=cfg.timeout,
-        get_info=ALL,
-    )
+    # _build_tls() et Server() lèvent des LDAPException (URI malformée, port
+    # hors bornes, CA corrompu) : elles doivent devenir un 503, pas un 500.
+    try:
+        tls = _build_tls(cfg)
+        server = Server(
+            cfg.uri,
+            use_ssl=cfg.uri.lower().startswith("ldaps"),
+            tls=tls,
+            connect_timeout=cfg.timeout,
+            get_info=ALL,
+        )
+    except LDAPException as exc:
+        raise DirectoryUnavailable(f"Configuration LDAP invalide : {exc}") from exc
+    except OSError as exc:
+        raise DirectoryUnavailable(f"Configuration LDAP invalide : {exc}") from exc
 
     try:
         dn = _locate_dn(server, username, cfg)
@@ -153,8 +180,12 @@ def authenticate(
             receive_timeout=cfg.timeout,
             raise_exceptions=False,
         )
-        ok = bool(conn.bind())
-        conn.unbind()
+        try:
+            ok = bool(conn.bind())
+        finally:
+            # Toujours liberer : bind() peut lever (socket coupee) et laisser
+            # la connexion ouverte.
+            conn.unbind()
         return ok
     except LDAPSocketOpenError as exc:
         raise DirectoryUnavailable(f"Annuaire LDAP injoignable : {exc}") from exc
@@ -198,8 +229,19 @@ def _locate_dn(server, username: str, cfg: DirectorySettings) -> str:
     from ldap3.utils.dn import escape_rdn
 
     escaped = escape_filter_chars(username)
+    # Trois formes d'identifiant acceptees :
+    #   * uid / sAMAccountName  -> recherche classique ;
+    #   * userPrincipalName exact -> l'utilisateur tape son UPN complet
+    #     (alice@lyux.lan) : une egalite, jamais un joker, sinon le filtre
+    #     deviendrait userPrincipalName=alice@lyux.lan@* et ne matcherait rien.
+    #   * userPrincipalName avec joker -> il tape le court (alice) et on
+    #     complete par le domaine.
+    if "@" in escaped:
+        upn_clause = f"(userPrincipalName={escaped})"
+    else:
+        upn_clause = f"(userPrincipalName={escaped}@*)"
     search_filter = (
-        f"(|(uid={escaped})(sAMAccountName={escaped})(userPrincipalName={escaped}@*))"
+        f"(|(uid={escaped})(sAMAccountName={escaped}){upn_clause})"
     )
 
     try:

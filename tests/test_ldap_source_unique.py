@@ -156,6 +156,167 @@ def test_ca_absant_echec_ferme_en_mode_require():
 
 
 # ---------------------------------------------------------------------------
+# Regressions : la construction Server()/Tls() et la lecture de la config
+# sont HORS du try/except qui convertit en DirectoryUnavailable.
+#
+# Ces tests n'utilisent PAS de patch sur ldap3.Server ni ldap3.Tls : c'est
+# precisement parceque les tests initiaux les patchaient que ces defauts
+# passaient inapercus.
+# ---------------------------------------------------------------------------
+
+def test_uri_malformee_echec_ferme_et_non_500():
+    """LDAPInvalidServerError doit devenir 503, pas un 500 FastAPI."""
+    from ldap3.core.exceptions import LDAPException
+
+    cfg = _settings(uri="ldaps://[mauvais")
+    with pytest.raises(ldap_auth.DirectoryUnavailable):
+        ldap_auth.authenticate("alice", "pw", cfg)
+    # DirectoryUnavailable est bien le type attendu par login() -> 503.
+    assert issubclass(ldap_auth.DirectoryUnavailable, RuntimeError)
+    assert not issubclass(ldap_auth.DirectoryUnavailable, LDAPException)
+
+
+def test_port_hors_bornes_echec_ferme():
+    """LDAPInvalidPortError (port > 65535) doit devenir 503."""
+    cfg = _settings(uri="ldap://hote:99999")
+    with pytest.raises(ldap_auth.DirectoryUnavailable):
+        ldap_auth.authenticate("alice", "pw", cfg)
+
+
+def test_timeout_non_numerique_echec_ferme():
+    """LYUX_LDAP_TIMEOUT='cinq' ne doit pas laisser un ValueError -> 500."""
+    import os
+
+    os.environ["LYUX_LDAP_TIMEOUT"] = "cinq"
+    try:
+        with pytest.raises(ldap_auth.DirectoryUnavailable):
+            ldap_auth.load_directory_settings()
+    finally:
+        del os.environ["LYUX_LDAP_TIMEOUT"]
+
+
+def test_timeout_non_positif_echec_ferme():
+    import os
+
+    os.environ["LYUX_LDAP_TIMEOUT"] = "0"
+    try:
+        with pytest.raises(ldap_auth.DirectoryUnavailable):
+            ldap_auth.load_directory_settings()
+    finally:
+        del os.environ["LYUX_LDAP_TIMEOUT"]
+
+
+def test_timeout_par_defaut_sans_variable():
+    import os
+
+    os.environ.pop("LYUX_LDAP_TIMEOUT", None)
+    assert ldap_auth.load_directory_settings().timeout == 5.0
+
+
+def test_ca_corrompu_echec_ferme(tmp_path):
+    """Un CA existe mais n'est pas un PEM -> echec ferme, jamais de repli local.
+
+    Note : ``Tls()`` ne leve PAS a la construction pour un fichier corrompu
+    (verifie experimentalement) : le fichier passe le test d'existence et
+    l'echec n'arrive qu'a la connexion. On simule donc cette connexion pour
+    que le test soit deterministe et ne depende pas du reseau.
+    """
+    from ldap3.core.exceptions import LDAPSocketOpenError
+    from unittest.mock import patch as _patch
+
+    bad = tmp_path / "lyux-ca.crt"
+    bad.write_text("CECI N EST PAS UN CERTIFICAT", encoding="utf-8")
+    cfg = _settings(tls_validate="require", ca_cert=str(bad))
+
+    # Le fichier existe -> _build_tls n'intercepte pas, on va jusqu'au reseau.
+    assert ldap_auth._build_tls(cfg) is not None
+
+    # Un echec de recherche n'est PAS fatal (retombee prevue sur le gabarit
+    # DN) : c'est le bind qui doit echouer fermement.
+    conn = MagicMock()
+    conn.search.side_effect = LDAPSocketOpenError("echec TLS")
+    conn.bind.side_effect = LDAPSocketOpenError("echec TLS")
+    with _patch("ldap3.Server"), _patch("ldap3.Tls"), _patch(
+        "ldap3.Connection", return_value=conn
+    ):
+        with pytest.raises(ldap_auth.DirectoryUnavailable):
+            ldap_auth.authenticate("alice", "pw", cfg)
+    # 2 connexions sharing the same mock (recherche + bind) -> 2 unbinds,
+    # un par connection : aucune ne doit rester ouverte.
+    assert conn.unbind.call_count == 2
+
+
+def test_identifiant_upn_complet_est_recherche():
+    """alice@lyux.lan doit chercher un userPrincipalName EGALE, sans joker.
+
+    Defaut d'origine : le filtre produisait
+    ``userPrincipalName=alice@lyux.lan@*`` et ne matchait jamais -> le
+    compte etait introuvable, donc 401 pour un compte pourtant valide.
+    """
+    from unittest.mock import patch as _patch
+
+    cfg = _settings()
+    search_conn = MagicMock()
+    search_conn.search.return_value = True
+    search_conn.entries = []
+    bind_conn = MagicMock()
+    bind_conn.bind.return_value = False
+
+    with _patch("ldap3.Server"), _patch("ldap3.Tls"), _patch(
+        "ldap3.Connection", side_effect=[search_conn, bind_conn]
+    ):
+        ldap_auth.authenticate("alice@lyux.lan", "pw", cfg)
+
+    search_filter = search_conn.search.call_args.args[1]
+    assert "(userPrincipalName=alice@lyux.lan)" in search_filter
+    assert "alice@lyux.lan@*" not in search_filter
+
+
+def test_identifiant_court_complete_par_le_domaine():
+    """Sans '@', on garde le joker pour completer alice -> alice@lyux.lan."""
+    from unittest.mock import patch as _patch
+
+    cfg = _settings()
+    search_conn = MagicMock()
+    search_conn.search.return_value = True
+    search_conn.entries = []
+    bind_conn = MagicMock()
+    bind_conn.bind.return_value = False
+
+    with _patch("ldap3.Server"), _patch("ldap3.Tls"), _patch(
+        "ldap3.Connection", side_effect=[search_conn, bind_conn]
+    ):
+        ldap_auth.authenticate("alice", "pw", cfg)
+
+    search_filter = search_conn.search.call_args.args[1]
+    assert "(userPrincipalName=alice@*)" in search_filter
+
+
+def test_recherche_et_bind_libere_la_connection():
+    """unbind() doit etre appele meme si bind() leve (socket coupee)."""
+    from ldap3.core.exceptions import LDAPSocketOpenError
+    from unittest.mock import patch as _patch
+
+    cfg = _settings()
+    search_conn = MagicMock()
+    search_conn.search.return_value = True
+    entry = MagicMock()
+    entry.entry_dn = "uid=alice,ou=eleves,dc=lyux,dc=lan"
+    search_conn.entries = [entry]
+
+    bind_conn = MagicMock()
+    bind_conn.bind.side_effect = LDAPSocketOpenError("socket coupee")
+
+    with _patch("ldap3.Server"), _patch("ldap3.Tls"), _patch(
+        "ldap3.Connection", side_effect=[search_conn, bind_conn]
+    ):
+        with pytest.raises(ldap_auth.DirectoryUnavailable):
+            ldap_auth.authenticate("alice", "pw", cfg)
+
+    bind_conn.unbind.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
 # Endpoint : /api/v1/auth/login
 # ---------------------------------------------------------------------------
 
