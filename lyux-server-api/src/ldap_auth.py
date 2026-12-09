@@ -31,7 +31,9 @@ Configuration (variables d'environnement) :
 ``LYUX_LDAP_BIND_DN``     Compte de service pour la recherche (optionnel).
 ``LYUX_LDAP_BIND_PASSWORD`` Mot de passe du compte de service.
 ``LYUX_LDAP_USER_DN_TEMPLATE`` Gabarit DN si la recherche echoue, defaut
-                          ``uid={username},<LYUX_LDAP_SEARCH_BASE>``.
+                          ``CN={username},<LYUX_LDAP_SEARCH_BASE>``
+                          (Samba AD cree les comptes avec
+                          ``--use-username-as-cn`` : le RDN est ``CN=``).
 ``LYUX_LDAP_CA_CERT``     Certificat CA du domaine.
 ``LYUX_LDAP_TLS_VALIDATE````require`` (defaut) ou ``none`` (lab seulement).
 ``LYUX_LDAP_TIMEOUT``     Timeout secondes, defaut ``5``.
@@ -85,7 +87,11 @@ def load_directory_settings() -> DirectorySettings:
         base_dn=base_dn,
         search_base=search_base,
         user_dn_template=os.getenv(
-            "LYUX_LDAP_USER_DN_TEMPLATE", "uid={username}," + search_base
+            # Samba AD cree les comptes avec `samba-tool user create
+            # --use-username-as-cn --userou=...` (import-users-csv.py) : le RDN
+            # est donc CN=, jamais uid=. Un gabarit uid= produisait un DN
+            # inexistant -> 401 sur un compte pourtant valide.
+            "LYUX_LDAP_USER_DN_TEMPLATE", "CN={username}," + search_base
         ).strip(),
         bind_dn=os.getenv("LYUX_LDAP_BIND_DN", "").strip(),
         bind_password=os.getenv("LYUX_LDAP_BIND_PASSWORD", ""),

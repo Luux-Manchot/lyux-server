@@ -107,6 +107,35 @@ cd ../lyux-server   && python -m pytest tests -q   # 287 passed
 > Non exécutable depuis la machine de développement : la VM n'a pas été
 > touchée. **À faire avant d'activer `LYUX_LDAP_URI`.**
 
+**Étape A — vérifier les hypothèses du schéma** (ce que la revue §4 n'a pas
+pu confirmer sans annuaire réel) :
+
+```bash
+# 1. Le RDN d'un compte reel est bien CN= et non uid= ?
+ldapsearch -H ldaps://dc.lyux.lan -b "dc=lyux,dc=lan" \
+  -D "cn=Administrator,cn=Users,dc=lyux,dc=lan" -W \
+  "(sAMAccountName=<compte-ad>)" dn
+#   attendu : dn: CN=<compte-ad>,OU=...,OU=Utilisateurs,DC=lyux,DC=LAN
+
+# 2. Le filtre de recherche trouve-t-il le compte ? (sAMAccountName attendu)
+ldapsearch -H ldaps://dc.lyux.lan -b "ou=utilisateurs,dc=lyux,dc=lan" \
+  -D "cn=Administrator,cn=Users,dc=lyux,dc=lan" -W \
+  "(|(uid=<c>)(sAMAccountName=<c>)(userPrincipalName=<c>@*))" dn
+#   attendu : 1 entrée
+
+# 3. Un compte dans un sous-OU (ou=eleves) est-il visible depuis
+#    ou=utilisateurs ? (le scope doit etre SUBTREE)
+#   attendu : oui
+```
+
+> ⚠️ **Si (1) renvoie un autre attribut que `CN`** (par ex. `uid=`), il faut
+> ajuster `LYUX_LDAP_USER_DN_TEMPLATE`. Si **(2) ne trouve rien** avec un
+> compte de service, c'est que `LYUX_LDAP_BIND_DN` n'est pas autorisé à
+> rechercher : le module retombera sur le gabarit DN, qui ne couvre pas les
+> sous-OU → 401 systématique.
+
+**Étape B — login API :**
+
 ```bash
 # Un compte existant dans Samba AD doit passer le login de l'API
 curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/auth/login \
@@ -120,9 +149,44 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/au
   -H 'Content-Type: application/json' \
   -d '{"username":"lyux-admin","password":"mauvais"}'
 #   attendu : 401
+
+# L'annuaire coupé doit donner 503, jamais 200 ni 401
+#   (arreter samba-ad ou pointer LYUX_LDAP_URI sur un host injoignable)
+#   attendu : 503
 ```
 
-## 4. Reste à faire (hors étape 1)
+## 4. Revue de code — défauts trouvés et corrigés
+
+Relecture du code de l'étape 1 en **cherchant des bugs**, avec vérification
+expérimentale de `ldap3` (2.9.1) plutôt que sur mémoire. Quatre défauts
+confirmés, tous corrigés en `64ec473` :
+
+| # | Défaut | Symptôme réel | Correction |
+|---|---|---|---|
+| 1 | `_build_tls()` et `Server()` étaient **hors** du `try` qui convertit en `DirectoryUnavailable` | URI malformée → `LDAPInvalidServerError`, port hors bornes → `LDAPInvalidPortError` → **500** au lieu de 503 | construction enveloppée, `LDAPException`/`OSError` → `DirectoryUnavailable` |
+| 2 | `float(LYUX_LDAP_TIMEOUT)` non intercepté | `LYUX_LDAP_TIMEOUT=cinq` → `ValueError` → **500** | extrait dans `_parse_timeout()` : invalide ou `<= 0` → `DirectoryUnavailable` |
+| 3 | Filtre UPN : `userPrincipalName=<upn>@*` | Un utilisateur tapant `alice@lyux.lan` était **introuvable** → 401 sur un compte valide | égalité exacte si `@` présent, joker sinon |
+| 4 | Gabarit DN par défaut `uid={username}` | Samba AD crée les comptes avec `--use-username-as-cn` → le DN réel est `CN=…` → **401** si la recherche échoue | défaut `CN={username},<search_base>` |
+
+**Pourquoi ces défauts passaient inaperçus :** les 15 tests initiaux
+patchaient `ldap3.Server` **et** `ldap3.Tls` — ils contournent exactement le
+code défaillant. Les 9 tests ajoutés (`test_ldap_source_unique.py`, 15 → 24)
+n'utilisent pas ces patches sur les chemins d'erreur.
+
+Vérifications expérimentales notables :
+- `Tls()` **ne lève pas** pour un CA corrompu (le fichier passe le test
+  d'existence, l'échec n'arrive qu'à la connexion) ;
+- `LDAPSocketOpenError` est bien une sous-classe de `LDAPException`
+  (l'ordre des `except` est correct) ;
+- `ldap3` parse correctement `ldaps://host` → `host`, port 636, `ssl=True` ;
+- `escape_filter_chars` / `escape_rdn` neutralisent l'injection de filtre
+  (`a*)(uid=*` → `a\2a\29\28uid=\2a`).
+
+> ⚠️ La recherche web était indisponible lors de cette revue (quota 402) :
+> les vérifications ci-dessus reposent sur l'exécution locale de `ldap3`,
+> pas sur la documentation en ligne.
+
+## 5. Reste à faire (hors étape 1)
 
 - [ ] **`set-passwords.sh`** crée encore des comptes **shell locaux** sur le
       serveur (`chpasswd`) — 3ᵉ magasin identifié au §1. À convertir en comptes
@@ -138,7 +202,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/au
 - [ ] **Valider AC5 sur le laboratoire** avant toute mise en production de
       `LYUX_LDAP_URI`.
 
-## 5. Configuration de l'annuaire
+## 6. Configuration de l'annuaire
 
 | Variable | Défaut | Rôle |
 |---|---|---|
@@ -147,7 +211,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/au
 | `LYUX_LDAP_SEARCH_BASE` | `ou=utilisateurs,<base>` | Base de recherche |
 | `LYUX_LDAP_BIND_DN` | *(vide)* | Compte de service pour la recherche |
 | `LYUX_LDAP_BIND_PASSWORD` | *(vide)* | Mot de passe du compte de service |
-| `LYUX_LDAP_USER_DN_TEMPLATE` | `uid={username},<search_base>` | Gabarit DN si la recherche échoue |
+| `LYUX_LDAP_USER_DN_TEMPLATE` | `CN={username},<search_base>` | Gabarit DN si la recherche échoue |
 | `LYUX_LDAP_CA_CERT` | `/usr/local/share/ca-certificates/lyux/lyux-ca.crt` | CA du domaine |
 | `LYUX_LDAP_TLS_VALIDATE` | `require` | `none` = lab uniquement |
 | `LYUX_LDAP_TIMEOUT` | `5` | Secondes |

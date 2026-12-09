@@ -40,7 +40,7 @@ def _settings(uri="ldaps://server.lyux.lan", **kw):
         uri=uri,
         base_dn="dc=lyux,dc=lan",
         search_base="ou=utilisateurs,dc=lyux,dc=lan",
-        user_dn_template="uid={username},ou=utilisateurs,dc=lyux,dc=lan",
+        user_dn_template="CN={username},ou=utilisateurs,dc=lyux,dc=lan",
         bind_dn="",
         bind_password="",
         ca_cert="/non/existe/lyux-ca.crt",
@@ -119,7 +119,7 @@ def test_recherche_impossible_retombe_sur_le_gabarit_dn():
 
     # 2e construction de Connection = le bind, avec le DN issu du gabarit.
     bind_kwargs = mock_conn.call_args_list[1].kwargs
-    assert bind_kwargs["user"] == "uid=alice,ou=utilisateurs,dc=lyux,dc=lan"
+    assert bind_kwargs["user"] == "CN=alice,ou=utilisateurs,dc=lyux,dc=lan"
 
 
 def test_annuaire_injoignable_echec_ferme():
@@ -211,6 +211,64 @@ def test_timeout_par_defaut_sans_variable():
 
     os.environ.pop("LYUX_LDAP_TIMEOUT", None)
     assert ldap_auth.load_directory_settings().timeout == 5.0
+
+
+def test_gabarit_dn_par_defaut_utilise_cn_et_non_uid():
+    """Samba AD cree les comptes avec --use-username-as-cn (import-users-csv.py).
+
+    Le DN reel est donc ``CN=alice,OU=Eleves,OU=Utilisateurs,DC=...``. Un
+    gabarit ``uid={username}`` produisait un DN inexistant : la recherche
+    echouant (pas de compte de service), le bind retombait sur ce DN et
+    renvoyait 401 pour un compte pourtant valide.
+    """
+    import os
+
+    for var in ("LYUX_LDAP_USER_DN_TEMPLATE", "LYUX_LDAP_SEARCH_BASE"):
+        os.environ.pop(var, None)
+    try:
+        cfg = ldap_auth.load_directory_settings()
+        assert cfg.user_dn_template.startswith("CN={username},")
+        assert not cfg.user_dn_template.startswith("uid=")
+    finally:
+        pass
+
+
+def test_gabarit_dn_surcharge_par_lenvironnement():
+    import os
+
+    os.environ["LYUX_LDAP_USER_DN_TEMPLATE"] = "CN={username},OU=Eleves,dc=lyux,dc=lan"
+    try:
+        cfg = ldap_auth.load_directory_settings()
+        assert cfg.user_dn_template == "CN={username},OU=Eleves,dc=lyux,dc=lan"
+    finally:
+        del os.environ["LYUX_LDAP_USER_DN_TEMPLATE"]
+
+
+def test_recherche_couverte_sur_tout_le_sous_arbre():
+    """La recherche doit descendre dans OU=Eleves,OU=Utilisateurs...
+
+    ldap3.search est en SUBTREE par defaut : on verifie qu'aucun scope
+    n'a ete force en BASE, sinon les comptes des sous-OU seraient invisibles.
+    """
+    from unittest.mock import patch as _patch
+
+    cfg = _settings()
+    search_conn = MagicMock()
+    search_conn.search.return_value = True
+    search_conn.entries = []
+    bind_conn = MagicMock()
+    bind_conn.bind.return_value = False
+
+    with _patch("ldap3.Server"), _patch("ldap3.Tls"), _patch(
+        "ldap3.Connection", side_effect=[search_conn, bind_conn]
+    ):
+        ldap_auth.authenticate("alice", "pw", cfg)
+
+    kwargs = search_conn.search.call_args.kwargs
+    # Soit aucun scope force (defaut ldap3 = SUBTREE), soit SUBTREE explicite.
+    assert kwargs.get("search_scope", "SUBTREE") == "SUBTREE"
+    # Et la base de recherche est bien celle qui contient les sous-OU.
+    assert search_conn.search.call_args.args[0] == cfg.search_base
 
 
 def test_ca_corrompu_echec_ferme(tmp_path):
