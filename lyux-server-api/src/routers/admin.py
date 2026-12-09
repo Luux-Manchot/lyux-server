@@ -3,6 +3,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -27,6 +28,7 @@ except ImportError:
     from orm_models import Setup, User
     from security import hash_password, verify_password
 
+import ldap_auth
 from rbac import (
     DEFAULT_PERMISSION_MATRIX,
     DEFAULT_ROLES,
@@ -595,15 +597,55 @@ def bootstrap_supreme_admin(req: BootstrapSupremeAdminPayload, db: Session = Dep
 
 @router.post("/auth/login")
 def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    """Authentifie un compte.
+
+    Source unique des identifiants : **Samba AD** (via ``ldap_auth``) lorsque
+    l'annuaire est configure. La table ``users`` ne porte que le RBAC — un
+    rejet de l'annuaire ne retombe jamais sur le mot de passe local.
+
+    Repli local reserve au bootstrap : annuaire non configure (premier
+    demarrage avant provisionnement du domaine, environnement de test).
+    """
     username = req.username.strip().lower()
     client_ip = request.client.host if request.client else "unknown"
     LOGIN_RATE_LIMITER.check_allowed(client_ip, username)
+
+    try:
+        directory_verdict = ldap_auth.authenticate(username, req.password)
+    except ldap_auth.DirectoryUnavailable as exc:
+        # Echec ferme : pas de bypass local quand l'annuaire est requis.
+        logging.getLogger("lyux.api").error(
+            "Annuaire indisponible lors du login de %s : %s", username, exc
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service d'authentification indisponible.",
+        )
+
     matched = crud.get_user(db, username)
-    if matched is None or not verify_password(req.password, matched.password_hash):
+
+    if directory_verdict is None:
+        # Annuaire non configure -> repli local (bootstrap / tests).
+        identity_ok = matched is not None and verify_password(
+            req.password, matched.password_hash
+        )
+    else:
+        # L'annuaire a tranche : le mot de passe local n'est plus une voie d'acces.
+        identity_ok = bool(directory_verdict)
+
+    if not identity_ok:
         LOGIN_RATE_LIMITER.record_failure(client_ip, username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Identifiant ou mot de passe incorrect.",
+        )
+
+    # Droits : la table `users` porte le RBAC, jamais l'identite.
+    if matched is None:
+        LOGIN_RATE_LIMITER.record_failure(client_ip, username)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Compte non provisionne : aucune entree RBAC pour cet identifiant.",
         )
     if matched.status == "disabled" or not matched.is_active:
         LOGIN_RATE_LIMITER.record_failure(client_ip, username)

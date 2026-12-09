@@ -1,0 +1,161 @@
+# Identités LyuX — une seule source de vérité
+
+> **Étape 1 du plan qualité.** Flux cible :
+>
+> ```
+> Samba AD ──► SSSD (postes)      ──► login système
+>          ──► API /auth/login    ──► table `users` (RBAC)
+> ```
+
+## 1. Le problème constaté
+
+Avant cette étape, un compte pouvait exister à **cinq** endroits :
+
+| # | Source | Mécanisme | Verdict |
+|---|---|---|---|
+| 1 | **Samba AD** | `scripts/setup-samba-ad.sh`, édité par LAM | ✅ source retenue |
+| 2 | **Table `users` FastAPI** | PBKDF2 local vérifié par `login()` | ❌ 2ᵉ magasin d'identifiants |
+| 3 | **Comptes shell du serveur** | `scripts/set-passwords.sh` → `chpasswd` | ❌ 3ᵉ magasin d'identifiants |
+| 4 | **Keycloak** | `profiles: ["sso"]`, **jamais câblé** | ❌ retiré (cette étape) |
+| 5 | **LAM** | UI web qui écrit **dans** Samba AD | ⚠️ éditeur, pas un magasin |
+
+Côté postes, la migration SSSD était **inachevée** : `enrollment_client.py`
+référençait encore `extrausers`, `nss_user_sync.py` et `lyux-pam-*.sh` — tous
+déjà supprimés du dépôt — et **réécrivait activement `/etc/nsswitch.conf` vers
+`extrausers`** à chaque enrôlement réussi.
+
+## 2. Ce qui a changé
+
+### 2.1 Keycloak retiré
+
+Aucun client OIDC n'était câblé nulle part : le service ne démarrait que si on
+forçait `--profile sso`.
+
+- `lyux-server-infra/docker-compose.yml` : service supprimé (**11 → 10 services**)
+- `os-builder/tests/test_phase5_extensions.py` : le test devient une **garde**
+  (`"keycloak" not in services`) contre toute réintroduction
+- `lyux-server/tests/test_security_audit_p1.py` : contrainte `:?` retirée
+- `lyux-server/docs/admin-panel-docker.md`, `PLAN_MODERNISATION_OPEN_SOURCE.md`
+
+**LAM est conservée** : ce n'est pas une seconde source, c'est une *fenêtre
+d'écriture* sur le même annuaire.
+
+### 2.2 Postes : migration SSSD achevée
+
+`lyux-desktop/applications/enrollment/src/enrollment_client.py` :
+
+- supprimé `_install_pam_auth_hook`, les hooks `pam_exec`, l'écriture
+  `extrausers` dans `nsswitch.conf`, le timer `lyux-nss-sync` ;
+- supprimé le **doublon `_atomic_write_text`** ;
+- `_configure_pam_nss_after_enrollment()` aligne désormais idempotemment sur
+  `files sss systemd`, conformément au rôle Ansible `sssd-client`
+  (`os-builder/lyux-ansible/roles/sssd-client/`).
+
+`os-builder/lyux-desktop-profile/install-desktop-profile.sh` : bloc hook PAM
+hérité retiré (inerte — le script cible n'existait plus).
+
+### 2.3 API : « LDAP d'abord + repli bootstrap »
+
+Nouveau module `lyux-server-api/src/ldap_auth.py` (+ dépendance `ldap3>=2.9.1`).
+
+`POST /auth/login` distingue désormais **identité** et **droits** :
+
+| Annuaire | Verdict | Comportement |
+|---|---|---|
+| non configuré (`LYUX_LDAP_URI` vide) | `None` | **repli local** — bootstrap, tests, pré-provisionnement |
+| valide le couple | `True` | OK → contrôle RBAC |
+| rejette le couple | `False` | **401 — aucun repli sur le mot de passe local** |
+| configuré mais injoignable | exception | **503 — échec fermé** |
+
+Puis, côté RBAC :
+
+- identifiant absent de la table `users` → **403** (`Compte non provisionné`);
+- compte désactivé → **403**.
+
+> **Propriété de sécurité centrale :** un rejet de l'annuaire ne retombe
+> **jamais** sur le mot de passe local. Sans cela, la table `users` resterait un
+> second magasin d'identifiants — exactement ce que l'étape 1 élimine.
+
+**Bug latent corrigé au passage :** `routers/admin.py` appelait
+`logging.getLogger(...)` (lignes 200/216) sans `import logging` → `NameError`
+dans les gestionnaires d'exception d'écriture de `admin_state`.
+
+## 3. Critères d'acceptation (exécutables)
+
+```bash
+# AC1 — aucun second IdP dans la pile
+python -c "import yaml;s=yaml.safe_load(open('lyux-server/lyux-server-infra/docker-compose.yml'))['services'];assert 'keycloak' not in s, 'keycloak réintroduit';print('OK —', len(s), 'services')"
+
+# AC2 — aucun mécanisme de compte local hérité sur les postes
+cd lyux-desktop && python -m pytest tests/test_sssd_migration_non_regression.py -q
+#   attendu : 1 passed
+
+# AC3 — l'annuaire tranche, sans bypass local
+cd ../lyux-server && python -m pytest tests/test_ldap_source_unique.py -q
+#   attendu : 15 passed
+#   couvre : rejet annuaire → 401, injoignable → 503,
+#            non configuré → repli local, valide sans RBAC → 403
+
+# AC4 — suites complètes des 3 dépôts
+cd ../lyux-desktop  && python -m pytest tests -q   # 39 passed
+cd ../os-builder    && python -m pytest tests -q   # 172 passed, 24 skipped
+cd ../lyux-server   && python -m pytest tests -q   # 287 passed
+```
+
+### AC5 — validation sur le laboratoire (requiert la VM)
+
+> Non exécutable depuis la machine de développement : la VM n'a pas été
+> touchée. **À faire avant d'activer `LYUX_LDAP_URI`.**
+
+```bash
+# Un compte existant dans Samba AD doit passer le login de l'API
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"<compte-ad>","password":"<mot-de-passe-ad>"}'
+#   attendu : 200 si le compte existe aussi dans la table `users` (RBAC)
+#   attendu : 403 si absent de la table RBAC (identité valide, droits absents)
+
+# Un mauvais mot de passe doit rester 401, même pour un compte local valide
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"lyux-admin","password":"mauvais"}'
+#   attendu : 401
+```
+
+## 4. Reste à faire (hors étape 1)
+
+- [ ] **`set-passwords.sh`** crée encore des comptes **shell locaux** sur le
+      serveur (`chpasswd`) — 3ᵉ magasin identifié au §1. À convertir en comptes
+      Samba AD ou à supprimer.
+- [ ] **Écriture des mots de passe locaux** : `routers/users.py` (l.115, 216) et
+      `routers/control.py` (l.142) hachent toujours un mot de passe dans
+      `users.password_hash`. Utile seulement en mode repli ; à verrouiller
+      lorsque l'annuaire sera actif.
+- [ ] **Provisioning RBAC** : aujourd'hui un compte présent dans l'annuaire mais
+      absent de la table `users` reçoit un 403. Décider s'il faut
+      l'auto-provisionner (avec quel rôle par défaut ?) ou imposer un
+      provisioning explicite.
+- [ ] **Valider AC5 sur le laboratoire** avant toute mise en production de
+      `LYUX_LDAP_URI`.
+
+## 5. Configuration de l'annuaire
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `LYUX_LDAP_URI` | *(vide = désactivé)* | `ldaps://server.lyux.lan` |
+| `LYUX_LDAP_BASE` | `dc=lyux,dc=lan` | DN de base |
+| `LYUX_LDAP_SEARCH_BASE` | `ou=utilisateurs,<base>` | Base de recherche |
+| `LYUX_LDAP_BIND_DN` | *(vide)* | Compte de service pour la recherche |
+| `LYUX_LDAP_BIND_PASSWORD` | *(vide)* | Mot de passe du compte de service |
+| `LYUX_LDAP_USER_DN_TEMPLATE` | `uid={username},<search_base>` | Gabarit DN si la recherche échoue |
+| `LYUX_LDAP_CA_CERT` | `/usr/local/share/ca-certificates/lyux/lyux-ca.crt` | CA du domaine |
+| `LYUX_LDAP_TLS_VALIDATE` | `require` | `none` = lab uniquement |
+| `LYUX_LDAP_TIMEOUT` | `5` | Secondes |
+
+La recherche LDAP couvre les sous-OU créées par `setup-samba-ad.sh`
+(`ou=eleves`, `ou=enseignants`, `ou=viesco`, `ou=direction`). Sans compte de
+service autorisé à rechercher, le module retombe sur le gabarit DN.
+
+> ⚠️ **Ce module n'a pas été exerclé contre un annuaire Samba AD réel** — il est
+> inactif tant que `LYUX_LDAP_URI` est vide, donc sans effet sur les
+> environnements existants. Voir AC5.
