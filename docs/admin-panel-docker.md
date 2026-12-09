@@ -9,7 +9,6 @@
 | **Cockpit natif** | `9090` | `https://serveur:9090` | Administration système bas niveau de l'hôte uniquement (systemd, disques, réseau, firewall, journaux). Les 4 plugins Cockpit maison (`apps/cockpit/{discover,lyux,parc,users}`) ont été supprimés. |
 | **LAM** | `8082` | `:8082` | Administration annuaire bas niveau Samba-AD / LDAP. |
 | **GLPI** | `8085` | `:8085` | Inventaire de parc (`glpi-agent` sur les postes) et ticketing helpdesk. |
-| **Keycloak** | `8090` | `:8090` (profil `sso`) | Fénération OIDC optionnelle via `docker compose --profile sso up -d`. |
 
 ```
 Navigateur

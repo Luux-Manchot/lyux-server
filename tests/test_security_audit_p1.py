@@ -114,7 +114,6 @@ def test_env_example_and_compose_have_no_default_secrets():
         "GLPI_DB_PASSWORD",
         "LAM_ADMIN_PASSWORD",
         "GLPI_USER_TOKEN",
-        "KEYCLOAK_ADMIN_PASSWORD",
     ):
         assert f"${{{var}:-" not in compose_text, f"docker-compose.yml contient un fallback faible pour {var}"
         assert f"${{{var}:?" in compose_text, f"docker-compose.yml doit échouer (fail-fast :?) si {var} manque"
