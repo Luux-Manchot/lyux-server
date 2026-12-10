@@ -145,8 +145,31 @@ def test_configuration_lue_dans_lenvironnement(monkeypatch):
     cfg = ldap_auth.load_directory_settings()
     assert cfg.enabled is True
     assert cfg.uri == "ldaps://dc.lyux.lan"
-    assert cfg.search_base == "ou=utilisateurs,dc=lyux,dc=lan"
     assert "{username}" in cfg.user_dn_template
+
+
+def test_search_base_par_defaut_couvre_cn_users(monkeypatch):
+    """Mesure AC5 sur Samba AD reel : le défaut doit couvrir CN=Users.
+
+    Un compte cree par `samba-tool user create` atterrit dans
+    CN=Users,DC=lyux,DC=lan (pas dans ou=utilisateurs), avec
+    cn = NOM COMPLET et non le login. Une base par defaut cantonnee a
+    ou=utilisateurs raterait ce compte -> 401 sur un compte valide.
+    La racine du domaine, en scope SUBTREE, couvre les deux conventions.
+    """
+    monkeypatch.setenv("LYUX_LDAP_BASE", "DC=lyux,DC=lan")
+    monkeypatch.delenv("LYUX_LDAP_SEARCH_BASE", raising=False)
+    cfg = ldap_auth.load_directory_settings()
+    assert cfg.search_base == "DC=lyux,DC=lan"
+    assert "ou=utilisateurs" not in cfg.search_base
+
+
+def test_search_base_explicite_respectee(monkeypatch):
+    """Un admin qui cantonne la recherche garde la main."""
+    monkeypatch.setenv("LYUX_LDAP_BASE", "dc=lyux,dc=lan")
+    monkeypatch.setenv("LYUX_LDAP_SEARCH_BASE", "ou=utilisateurs,dc=lyux,dc=lan")
+    cfg = ldap_auth.load_directory_settings()
+    assert cfg.search_base == "ou=utilisateurs,dc=lyux,dc=lan"
 
 
 def test_ca_absant_echec_ferme_en_mode_require():

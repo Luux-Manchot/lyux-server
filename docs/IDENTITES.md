@@ -107,32 +107,50 @@ cd ../lyux-server   && python -m pytest tests -q   # 287 passed
 > Non exécutable depuis la machine de développement : la VM n'a pas été
 > touchée. **À faire avant d'activer `LYUX_LDAP_URI`.**
 
-**Étape A — vérifier les hypothèses du schéma** (ce que la revue §4 n'a pas
-pu confirmer sans annuaire réel) :
+**Étape A — vérifier les hypothèses du schéma** — ✅ **FAITE le 10/12/2026**
+sur `LyuX-Server-Latest` (Samba AD 4.22.11 provisionné pour l'occasion,
+compte de test `alice.test`). Résultats mesurés, pas déduits :
 
-```bash
-# 1. Le RDN d'un compte reel est bien CN= et non uid= ?
-ldapsearch -H ldaps://dc.lyux.lan -b "dc=lyux,dc=lan" \
-  -D "cn=Administrator,cn=Users,dc=lyux,dc=lan" -W \
-  "(sAMAccountName=<compte-ad>)" dn
-#   attendu : dn: CN=<compte-ad>,OU=...,OU=Utilisateurs,DC=lyux,DC=LAN
+| Question | Mesure | Verdict |
+|---|---|---|
+| RDN d'un compte réel | `CN=Alice Test,CN=Users,DC=lyux,DC=lan` | **`CN=`**, jamais `uid=` |
+| `cn` == `sAMAccountName` ? | `sAMAccountName=alice.test` → `CN=Alice Test` | **NON** — `cn` vaut le **nom complet** |
+| Où vont les comptes `samba-tool` ? | `CN=Users` (conteneur AD) | **pas** dans `ou=utilisateurs` |
+| Recherche anonyme | `operationsError 00002020` | **refusée** |
+| Bind simple non chiffré | `strongerAuthRequired` « Transport encryption required » | **refusé** → **LDAPS obligatoire** |
 
-# 2. Le filtre de recherche trouve-t-il le compte ? (sAMAccountName attendu)
-ldapsearch -H ldaps://dc.lyux.lan -b "ou=utilisateurs,dc=lyux,dc=lan" \
-  -D "cn=Administrator,cn=Users,dc=lyux,dc=lan" -W \
-  "(|(uid=<c>)(sAMAccountName=<c>)(userPrincipalName=<c>@*))" dn
-#   attendu : 1 entrée
+Formes de bind acceptées, dans l'ordre testé :
 
-# 3. Un compte dans un sous-OU (ou=eleves) est-il visible depuis
-#    ou=utilisateurs ? (le scope doit etre SUBTREE)
-#   attendu : oui
+```
+CN=alice.test,CN=Users,...   -> invalidCredentials   (cn ≠ login)
+alice.test@lyux.lan          -> OK                   ← UPN
+LYUX\alice.test              -> (non testé, échec précédent)
 ```
 
-> ⚠️ **Si (1) renvoie un autre attribut que `CN`** (par ex. `uid=`), il faut
-> ajuster `LYUX_LDAP_USER_DN_TEMPLATE`. Si **(2) ne trouve rien** avec un
-> compte de service, c'est que `LYUX_LDAP_BIND_DN` n'est pas autorisé à
-> rechercher : le module retombera sur le gabarit DN, qui ne couvre pas les
-> sous-OU → 401 systématique.
+**Conséquences appliquées au code** (commits de l'étape 1) :
+
+1. `LYUX_LDAP_SEARCH_BASE` par défaut est maintenant la **racine du domaine**
+   et non `ou=utilisateurs,<base>` : en scope SUBTREE cela couvre `CN=Users`
+   **et** toutes les OU. Le défaut précédent raterait tout compte créé à la
+   main → 401 sur un compte valide.
+2. Le gabarit `LYUX_LDAP_USER_DN_TEMPLATE` reste un **repli**, jamais la voie
+   normale : il suppose `cn == sAMAccountName`, exact pour l'import CSV
+   (`--use-username-as-cn`), faux pour `samba-tool user create`. Son usage
+   est désormais loggé en `warning`, pas en `debug`.
+3. `LYUX_LDAP_URI` doit être en `ldaps://` : la VM refuse tout bind en clair.
+
+```bash
+# Rejeu des mesures, depuis un hôte ayant un forward vers636 :
+ldapsearch -H ldaps://localhost:1636 -b "DC=lyux,DC=lan" \
+  -D "alice.test@lyux.lan" -w '<mdp>' \
+  "(sAMAccountName=alice.test)" dn cn sAMAccountName
+#   attendu : dn: CN=<nom complet>,CN=Users,DC=lyux,DC=lan
+```
+
+> ⚠️ **Le point reste ouvert côté droits** : la mesure a été faite en
+> bindant avec le compte lui-même. `LYUX_LDAP_BIND_DN` doit être un compte
+> autorisé à rechercher depuis la racine du domaine ; sinon la recherche
+> échoue et l'on retombe sur le gabarit → 401. À vérifier à l'étape B.
 
 **Étape B — login API :**
 
@@ -208,10 +226,10 @@ Vérifications expérimentales notables :
 |---|---|---|
 | `LYUX_LDAP_URI` | *(vide = désactivé)* | `ldaps://server.lyux.lan` |
 | `LYUX_LDAP_BASE` | `dc=lyux,dc=lan` | DN de base |
-| `LYUX_LDAP_SEARCH_BASE` | `ou=utilisateurs,<base>` | Base de recherche |
+| `LYUX_LDAP_SEARCH_BASE` | racine de `LYUX_LDAP_BASE` | Base de recherche (SUBTREE). Racine = couvre `CN=Users` **et** toutes les OU |
 | `LYUX_LDAP_BIND_DN` | *(vide)* | Compte de service pour la recherche |
 | `LYUX_LDAP_BIND_PASSWORD` | *(vide)* | Mot de passe du compte de service |
-| `LYUX_LDAP_USER_DN_TEMPLATE` | `CN={username},<search_base>` | Gabarit DN si la recherche échoue |
+| `LYUX_LDAP_USER_DN_TEMPLATE` | `CN={username},<search_base>` | **Repli seulement**, si la recherche échoue. Suppose `cn == sAMAccountName` : exact pour l'import CSV, faux pour `samba-tool user create` (étape A) |
 | `LYUX_LDAP_CA_CERT` | `/usr/local/share/ca-certificates/lyux/lyux-ca.crt` | CA du domaine |
 | `LYUX_LDAP_TLS_VALIDATE` | `require` | `none` = lab uniquement |
 | `LYUX_LDAP_TIMEOUT` | `5` | Secondes |

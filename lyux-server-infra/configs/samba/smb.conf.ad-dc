@@ -18,7 +18,9 @@
     nsupdate command = /usr/bin/nsupdate -g
 
     # --- Sécurité & Authentification ---
-    security = ADS
+    # PAS de 'security = ' ici : sur un AD DC, Samba impose lui-même ADS et
+    # refuse de demarrer si on le redit ("misconfigured 'server role'",
+    # exit 22). Vérifié sur Samba 4.22.11 (Debian trixie).
     passdb backend = samba_dsdb
     server min protocol = SMB2_10
     client min protocol = SMB2_10
@@ -41,11 +43,12 @@
     printing = bsd
     printcap name = /dev/null
 
-    # --- Prise en charge des ACLs POSIX et Quotas disques (Features 8 & 9) ---
+    # --- Prise en charge des ACLs POSIX (Feature 8) ---
+    # Pas de 'quotas = ' : paramètre inconnu de Samba 4.22 (avertissement
+    # à chaque démarrage). Les quotas disques ne sont pas portés par smb.conf.
     vfs objects = acl_xattr
     map acl inherit = yes
     inherit acls = yes
-    quotas = yes
 
 # ==============================================================================
 # PARTAGES SYSTÈME ACTIVE DIRECTORY OBLIGATOIRES

@@ -81,16 +81,25 @@ class DirectorySettings:
 def load_directory_settings() -> DirectorySettings:
     """Lit la configuration annuaire depuis l'environnement."""
     base_dn = os.getenv("LYUX_LDAP_BASE", "dc=lyux,dc=lan").strip()
-    search_base = os.getenv("LYUX_LDAP_SEARCH_BASE", f"ou=utilisateurs,{base_dn}").strip()
+    # Base de recherche par defaut = racine du domaine, pas ou=utilisateurs.
+    # Mesure AC5 sur une instance Samba AD reelle : un compte cree par
+    # `samba-tool user create` atterrit dans CN=Users, pas dans
+    # ou=utilisateurs, et son cn vaut le NOM COMPLET ("Alice Test") alors
+    # que l'import CSV place cn=<login> dans ou=utilisateurs. Chercher trop
+    # bas fait rater des comptes valides -> 401. Le scope SUBTREE depuis la
+    # racine couvre CN=Users et toutes les OU d'un coup.
+    search_base = os.getenv("LYUX_LDAP_SEARCH_BASE", base_dn).strip()
     return DirectorySettings(
         uri=os.getenv("LYUX_LDAP_URI", "").strip(),
         base_dn=base_dn,
         search_base=search_base,
         user_dn_template=os.getenv(
-            # Samba AD cree les comptes avec `samba-tool user create
-            # --use-username-as-cn --userou=...` (import-users-csv.py) : le RDN
-            # est donc CN=, jamais uid=. Un gabarit uid= produisait un DN
-            # inexistant -> 401 sur un compte pourtant valide.
+            # Repli, jamais la voie normale : en AD le cn n'est PAS
+            # sAMAccountName (mesure AC5 : sAMAccountName=alice.test a pour
+            # DN "CN=Alice Test,CN=Users,..."), donc ce gabarit n'est exact
+            # que pour les comptes issus de l'import CSV
+            # (cn=<login>, --use-username-as-cn). D'ou l'ordre : la
+            # recherche d'abord, le gabarit seulement en secours.
             "LYUX_LDAP_USER_DN_TEMPLATE", "CN={username}," + search_base
         ).strip(),
         bind_dn=os.getenv("LYUX_LDAP_BIND_DN", "").strip(),
@@ -266,6 +275,12 @@ def _locate_dn(server, username: str, cfg: DirectorySettings) -> str:
         finally:
             conn.unbind()
     except (LDAPException, LDAPSocketOpenError):
-        logger.debug("Recherche LDAP impossible, passage au gabarit DN.", exc_info=True)
+        logger.warning(
+            "Recherche LDAP impossible, passage au gabarit DN (%s) : ce "
+            "gabarit suppose cn == sAMAccountName, ce qui est faux hors "
+            "import CSV. Verifier LYUX_LDAP_SEARCH_BASE.",
+            cfg.user_dn_template,
+            exc_info=True,
+        )
 
     return cfg.user_dn_template.format(username=escape_rdn(username))
