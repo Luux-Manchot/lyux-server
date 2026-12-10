@@ -39,8 +39,13 @@ if [ "$SKIP_APT" != "1" ]; then
         cockpit-networkmanager \
         cockpit-packagekit \
         samba \
+        samba-ad-dc \
         samba-common-bin \
+        winbind \
+        krb5-user \
+        smbclient \
         acl \
+        attr \
         quota \
         slapd \
         ldap-utils \

@@ -24,7 +24,15 @@ NETBIOS_NAME="${SAMBA_NETBIOS_NAME:-SERVEUR-LYUX}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_DIR="${SCRIPT_DIR}/../configs/samba"
 
-# 2. Arrêt et désactivation des services Samba autonomes / slapd concurrents
+# 2. Vérification préalable : sans samba-tool, aucun provisioning n'est possible
+if ! command -v samba-tool >/dev/null 2>&1; then
+    echo "❌ samba-tool introuvable : le paquet samba-ad-dc n'est pas installé." >&2
+    echo "   Paquets attendus : samba samba-ad-dc samba-common-bin winbind krb5-user." >&2
+    echo "   Provisioning AD interrompu (aucun service Samba n'a été modifié)." >&2
+    exit 1
+fi
+
+# 3. Arrêt et désactivation des services Samba autonomes / slapd concurrents
 echo "🛑 1. Désactivation des services Samba classiques (smbd, nmbd, winbind)..."
 for svc in smbd nmbd winbind slapd; do
     if systemctl is-active --quiet "${svc}" 2>/dev/null; then
@@ -47,19 +55,15 @@ if [ -f /var/lib/samba/private/sam.ldb ]; then
     echo "ℹ️ Base Active Directory déjà provisionnée (/var/lib/samba/private/sam.ldb)."
 else
     echo "🚀 2. Exécution du provisioning samba-tool domain provision..."
-    if command -v samba-tool >/dev/null 2>&1; then
-        samba-tool domain provision \
-            --use-rfc2307 \
-            --realm="${REALM}" \
-            --domain="${DOMAIN}" \
-            --server-role=dc \
-            --dns-backend=SAMBA_INTERNAL \
-            --adminpass="${ADMIN_PASS}" \
-            --option="netbios name = ${NETBIOS_NAME}"
-        echo "✅ Domaine ${DOMAIN} (${REALM}) provisionné avec succès."
-    else
-        echo "ℹ️ samba-tool non disponible, provisioning AD différé."
-    fi
+    samba-tool domain provision \
+        --use-rfc2307 \
+        --realm="${REALM}" \
+        --domain="${DOMAIN}" \
+        --server-role=dc \
+        --dns-backend=SAMBA_INTERNAL \
+        --adminpass="${ADMIN_PASS}" \
+        --option="netbios name = ${NETBIOS_NAME}"
+    echo "✅ Domaine ${DOMAIN} (${REALM}) provisionné avec succès."
 fi
 
 # 5. Déploiement du modèle smb.conf.ad-dc personnalisé avec partages lycéens
