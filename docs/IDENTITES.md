@@ -35,7 +35,7 @@ forçait `--profile sso`.
 - `os-builder/tests/test_phase5_extensions.py` : le test devient une **garde**
   (`"keycloak" not in services`) contre toute réintroduction
 - `lyux-server/tests/test_security_audit_p1.py` : contrainte `:?` retirée
-- `lyux-server/docs/admin-panel-docker.md`, `PLAN_MODERNISATION_OPEN_SOURCE.md`
+- `lyux-server/docs/admin-panel-docker.md`
 
 **LAM est conservée** : ce n'est pas une seconde source, c'est une *fenêtre
 d'écriture* sur le même annuaire.
